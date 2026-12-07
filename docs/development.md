@@ -35,6 +35,22 @@ python -m gadi.f.open_tunnel --user <nci user>
 - Next's native compiler needs a newer C library than Gadi's, so the job runs `next dev --webpack` with the WebAssembly compiler, `@next/swc-wasm-nodejs`, a development dependency of the viewer.
 - On 7 December 2026 a job started this way on the `normal` queue served `/runs` and `/api/sites` to a login node and a stored run's day through the viewer. The tunnel from a laptop was not exercised that day.
 
+## OzNet archive
+
+`oznet/` lists and downloads the OzNet archive (the Murrumbidgee soil moisture monitoring network, https://www.oznet.org.au; cite Smith et al. 2012, doi:10.1029/2012WR011976). The download needs only the standard library and the internet.
+
+```
+python -m oznet.f.download_archive [--root <folder> | $OZNET_DIR] [--stations core|tower|all]
+
+# on Gadi, as a job on the queue whose nodes reach the internet
+python -m gadi.f.submit_command --name ts2-oznet --queue copyq --hours 10 --set OZNET_DIR=<folder> -- python -m oznet.f.download_archive
+```
+
+- `core` is the 38 stations whose coordinates are published; `tower` is the JAXA flux tower at Yanco; `all` adds the Yanco focus grid, which has no published coordinates.
+- Files already held are skipped, so the command resumes after an interruption and picks up new seasons later. `{root}/manifest.json` lists every file the server has and whether it is held. The archive's five reports and the tower's variable table go to `{root}/documentation/`.
+- On 7 December 2026 the core stations (2,202 files) and the tower (80 files) were downloaded to `/g/data/xe2/ya6227/data/oznet` on Gadi, 5.9 GB in all, in under an hour from a `copyq` node. Nine Yanco files of autumn 2021 are listed with a capital letter the server does not have; the downloader asks again in lower case.
+- Nothing in the repository reads the workbooks yet.
+
 ## Tests
 
 Every Python unit file defines `t()`, which raises `AssertionError` on failure.
