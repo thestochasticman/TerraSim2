@@ -7,6 +7,7 @@ from pathlib import Path
 from calibration.f.compute_objective_value import OBJECTIVES, compute_objective_value
 from calibration.f.cross_validate_grid import cross_validate_grid
 from calibration.f.evaluate_grid import evaluate_grid
+from calibration.f.fit_sensor_offsets import fit_sensor_offsets
 from calibration.f.lookup_site_target import SITE_TARGETS, lookup_site_target
 from calibration.f.read_grid_results import read_grid_results
 from calibration.f.render_report import render_report
@@ -34,6 +35,7 @@ def calibrate_site(
     objective: str = "kge",
     workers: int = 1,
     reuse: bool = False,
+    fit_offsets: bool = False,
 ) -> dict:
     """Calibrate one site: run a grid, choose a configuration, and say how well the choice holds on data it did not see.
 
@@ -43,6 +45,7 @@ def calibrate_site(
         python -m calibration.f.calibrate_site mri --set aspect_strength=0,1 --set percolation_fraction=0,0.01
         python -m calibration.f.calibrate_site tarrawarra --reuse --objective nse
         python -m calibration.f.calibrate_site llara --step layered --set root_scale=0.1,0.3 --set percolation_fraction=0,0.05
+        python -m calibration.f.calibrate_site llara --step layered --reuse --fit-offsets
 
     Results go to ``folder``: what ``evaluate_grid`` writes, plus
     ``report.json`` (this function's return value) and ``report.txt``
@@ -70,6 +73,11 @@ def calibrate_site(
         Configurations run at once.
     reuse : bool
         Score the results already in ``folder``.
+    fit_offsets : bool
+        Fit one offset per sensor before choosing and scoring
+        (``cross_validate_grid``); the ranking is then of adjusted
+        scores. ``by_layer`` stays unadjusted, so the level error at
+        each depth is still reported.
 
     Returns
     -------
@@ -90,11 +98,11 @@ def calibrate_site(
     if results["target"].stub != stub:
         raise ValueError(f"{folder} holds results for {results['target'].stub}, not {stub}")
     observations, modelled, configurations = results["observations"], results["modelled"], results["configurations"]
-    validation = cross_validate_grid(observations, modelled, n_folds, objective)
+    validation = cross_validate_grid(observations, modelled, n_folds, objective, fit_offsets)
     validation["in_sample"]["settings"] = configurations[validation["in_sample"]["configuration"]]
     for fold in validation["folds"]:
         fold["settings"] = configurations[fold["configuration"]]
-    scored = [score_configuration(observations, row) for row in modelled]
+    scored = [score_configuration(observations, row + fit_sensor_offsets(observations, row)[0] if fit_offsets else row) for row in modelled]
     order = sorted(range(len(scored)), key=lambda c: compute_objective_value(scored[c], objective), reverse=True)
     report = {
         "stub": stub,
@@ -159,6 +167,10 @@ def t():
     by_kge = calibrate_site("tarrawarra", folder, n_folds=2, reuse=True)
     assert by_kge["objective"] == "kge" and len(by_kge["folds"]) == 2
     assert by_kge["in_sample"]["settings"]["aspect_strength"] == 0, "KGE prefers no aspect here: the objective decides the choice"
+    offset = calibrate_site("tarrawarra", folder, n_folds=2, reuse=True, fit_offsets=True)
+    assert offset["fit_offsets"] is True and offset["in_sample"]["unadjusted"]["n"] == 8644 and len(offset["in_sample"]["sensors"]) > 100
+    assert all(sensor["offset"] is None for sensor in offset["in_sample"]["sensors"]), "no survey point has 30 readings, so nothing is adjusted"
+    assert offset["in_sample"]["scores"] == by_kge["in_sample"]["scores"] and "offsets" in (folder / "report.txt").read_text()
     assert _parse_values(["aspect_strength=0,1,2", "percolation_fraction=0.01"]) == {"aspect_strength": (0, 1, 2), "percolation_fraction": (0.01,)}
     assert _replace_nan({"a": [float("nan"), 1.0]}) == {"a": [None, 1.0]}
     try:
@@ -179,8 +191,9 @@ if __name__ == "__main__":
     parser.add_argument("--objective", default="kge", choices=OBJECTIVES)
     parser.add_argument("--workers", type=int, default=1, help="configurations run at once")
     parser.add_argument("--reuse", action="store_true", help="score the grid already in the folder without running")
+    parser.add_argument("--fit-offsets", action="store_true", help="fit one offset per sensor on the observations each choice is made on; by-depth scores stay unadjusted")
     args = parser.parse_args()
     out = args.out or Path(os.environ.get("TERRASIM2_CALIBRATION", REPO / ".calibration")) / (f"{args.stub}_layered" if args.step == "layered" else args.stub)
     chosen_grid = ParameterGrid(_parse_values(args.set) if args.set else DEFAULT_VALUES)
-    print(render_report(calibrate_site(args.stub, out, chosen_grid, args.step, args.folds, args.objective, args.workers, args.reuse)))
+    print(render_report(calibrate_site(args.stub, out, chosen_grid, args.step, args.folds, args.objective, args.workers, args.reuse, args.fit_offsets)))
     print(f"\nresults in {out}")

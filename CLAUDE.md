@@ -34,6 +34,7 @@ Process-based soil moisture modelling on terrain, with a React app for visualisi
 - A configuration is a `RunRequest`, prepared exactly as the service prepares it, except the start state: every cell starts at the mean content observed on the first survey date (`compute_initial_moisture`), which is what `docs/evaluation.md` did. `run_configuration`'s test reproduces the recorded Tarrawarra row.
 - How each site is scored (root depth, which layers, averaged or not) is a `ScoringTarget` in `lookup_site_target`. The objective decides the choice: at Tarrawarra KGE prefers no aspect and NSE or the within-date correlation prefer aspect 2.
 - `--step layered` calibrates `step_layered_bucket_model` against every probe depth within a 1 m root zone, each observation read over its own interval, with `root_scale` in the grid (a large finite value for even roots, never infinity). Results go to `<stub>_layered`. Run stores, the service and the visualiser do not carry layers yet.
+- `--fit-offsets` concedes each sensor's level (one constant per station and depth, at least 30 pairs) before choosing, fitted on the training periods only. The offsets average 0.08 to 0.11 m³/m³ in size at MRI, Llara and SASMAS Stanley: the level is the larger part of the error there. KGE and NSE with offsets are not comparable with those without; read unbiased RMSE and per-station r.
 - On Gadi a grid runs as a job: `python -m gadi.f.submit_command --name ts2-cal-<site> --ncpus 8 --mem 32 --hours 1 --set TERRASIM2_CALIBRATION=<folder> -- python -m calibration.f.calibrate_site <stub> --workers 8`.
 
 ## Gadi
@@ -235,12 +236,13 @@ TerraSim2/
 │       ├── score_configuration.py      # (observations, modelled) -> score_pairs' scores plus within_date_r (pattern in space) and per_station_r (timing), means over groups with enough pairs
 │       ├── compute_objective_value.py  # (scores, objective) -> one number, larger better; OBJECTIVES; NaN ranks last
 │       ├── split_dates_into_folds.py   # (dates, n_folds) -> the consecutive period each observation falls in
-│       ├── cross_validate_grid.py      # (observations, modelled (C, N), n_folds, objective) -> the in-sample choice and scores beside the scores pooled from periods each held out of its own choice
+│       ├── cross_validate_grid.py      # (observations, modelled (C, N), n_folds, objective) -> the in-sample choice and scores beside the scores pooled from periods each held out of its own choice; fit_offsets moves each configuration onto every sensor's level first, fitted only on the observations chosen on
+│       ├── fit_sensor_offsets.py       # (observations, modelled, fit indices, min_pairs) -> each observation's sensor's offset (mean observed minus modelled; a sensor is a station at a depth interval) and the table of sensors
 │       ├── read_git_commit.py          # folder -> the checkout's commit, "+changes" when tracked files differ
 │       ├── evaluate_grid.py            # (ScoringTarget, ParameterGrid, folder, step, workers) -> folder with observations/, modelled.npy (C, N) and grid.json; FORMAT_VERSION; step "layered" runs run_layered_configuration
 │       ├── read_grid_results.py        # folder -> record, target, configurations, observations, modelled
 │       ├── render_report.py            # report dict -> text: in-sample and held-out rows, the chosen settings, each period
-│       └── calibrate_site.py           # `python -m calibration.f.calibrate_site <stub> [--set name=v1,v2] [--objective kge] [--folds 4] [--workers N] [--reuse]`: evaluate_grid then cross_validate_grid; writes report.json and report.txt; DEFAULT_VALUES is the 504-configuration grid; `--step layered` uses the layered target, writes to <stub>_layered and reports by depth
+│       └── calibrate_site.py           # `python -m calibration.f.calibrate_site <stub> [--set name=v1,v2] [--objective kge] [--folds 4] [--workers N] [--reuse]`: evaluate_grid then cross_validate_grid; writes report.json and report.txt; DEFAULT_VALUES is the 504-configuration grid; `--step layered` uses the layered target, writes to <stub>_layered and reports by depth; `--fit-offsets` chooses and scores with sensor offsets and keeps the unadjusted scores beside them
 └── app/                   # the visualiser and the service it talks to
     ├── api/               # Python service: own k/, f/, tests.py (PASS/SKIP/FAIL, --watch); imports terrasim2
     │   ├── k/run_request.py        # pydantic RunRequest: stub, step (bucket | routed | subsurface), stress_exponent, initial_fullness, root_depth, percolation_fraction, rain_hours, lateral_multiplier, aspect_strength, cover_strength, tree_root_depth (optional), write_every_days, chunk_days, record_fluxes

@@ -108,11 +108,43 @@ What the results say:
 - **The root scale sits at the grid's edge at Llara and SASMAS Stanley** (0.1 m, the smallest tried), so it is not bounded.
 - **The numbers are not comparable with the one-store table above.** These score every probe separately to 1 m; those score one average over 0.3 m.
 
+## Sensor offsets
+
+`--fit-offsets` gives every sensor (one station at one depth interval) one constant, the mean of observed minus modelled, before configurations are compared (`fit_sensor_offsets`). A probe's level carries its own calibration and the soil around it, while the model's soil comes from a 90 m map, so a constant difference between them says little about how the water moves.
+
+- The offsets are fitted only on the observations a choice is made on: the other periods for a held-out period, the whole record in sample. A held-out period is scored with offsets it had no part in.
+- A sensor needs 30 pairs to be given one. Tarrawarra's and Esdale's survey points have fewer, so the option changes nothing there.
+- The report keeps the chosen configuration's scores without offsets ("no offsets"), the table of offsets, and the by-depth scores unadjusted, so the level error stays in view.
+
+```
+python -m calibration.f.calibrate_site llara --step layered --reuse --fit-offsets --out <another folder>
+```
+
+Results on 7 December 2026, the grids above scored again (KGE, four periods). Each cell is KGE, NSE, unbiased RMSE.
+
+| Site and step | Sensors | Mean size of offset | No offsets, held out | Offsets, in sample | Offsets, held out |
+|---|---|---|---|---|---|
+| MRI, one store | 4 | 0.097 | 0.634, 0.319, 0.104 | 0.857, 0.712, 0.069 | 0.822, 0.644, 0.077 |
+| Llara, one store | 32 | 0.079 | 0.299, 0.061, 0.135 | 0.680, 0.604, 0.088 | 0.644, 0.514, 0.098 |
+| SASMAS Stanley, one store | 2 | 0.089 | 0.414, −0.822, 0.052 | 0.608, 0.235, 0.051 | 0.602, 0.216, 0.051 |
+| MRI, layered | 66 | 0.080 | 0.482, 0.232, 0.115 | 0.849, 0.733, 0.068 | 0.818, 0.665, 0.076 |
+| Llara, layered | 288 | 0.109 | 0.148, −0.111, 0.169 | 0.678, 0.567, 0.107 | 0.615, 0.422, 0.124 |
+| SASMAS Stanley, layered | 7 | 0.081 | 0.105, −0.198, 0.097 | 0.721, 0.599, 0.063 | 0.696, 0.537, 0.068 |
+
+How to read it:
+
+- **The level is the larger part of the error.** A sensor's offset is 0.08 to 0.11 m³/m³ in size on average, and reaches −0.33 at MRI and +0.41 at Llara. That is as large as the seasonal range of the content itself. The model's absolute content at a point is not reliable at these sites.
+- **Once the level is conceded, the remaining error holds up held out.** Unbiased RMSE held out is 0.05 to 0.12 m³/m³, and the offsets fitted on three periods carry to the fourth.
+- **KGE and NSE with offsets are not comparable with those without.** Pooled over sensors, they count the spread between sensors as explained, and the offsets explain it by construction. Unbiased RMSE and the per-station correlation are the fairer measures of the dynamics.
+- **The choice changes.** With offsets the layered step chooses percolation 0 at all three sites, and at MRI a root scale of 0.1 m, not 0.3.
+- **At depth the layered step is still poor without offsets.** For the configuration chosen with offsets, the by-depth NSE at MRI runs from 0.50 at 0.05–0.15 m to −0.77 at 0.75–0.85 m, with a bias of +0.07 to +0.10 below 0.25 m.
+
 ## Limitations
 
 - **The start state uses the first survey.** Every configuration starts from the first date's mean content, so the first period's observations are not independent of its runs. There is no spin-up.
 - **Periods are few and unequal.** The periods hold equal numbers of survey dates, not of observations. At Tarrawarra and Esdale one period is a handful of surveys, and KGE or NSE within such a period is dominated by its mean.
 - **One objective.** A configuration is chosen by one score. Level, pattern and timing are reported, but not combined.
+- **Offsets are one parameter per sensor.** They are not known where there is no sensor, so scores with offsets describe the model at instrumented points only.
 - **Grid, not search.** The values are those tried by hand. There is no sensitivity or uncertainty analysis beyond the ranking in `report.json`.
 - **MRI.** One configuration takes about 6 minutes of processor time there, so the full grid was not run. The grid was lateral {1, 10} × aspect {0, 1} × percolation {0, 0.01, 0.05, 0.2} × cover {0, 1, 4}, 48 configurations, 21 minutes on 16 cores. Three of the four periods chose the in-sample configuration and the fourth differed only in aspect, which scores the same here, so the held-out scores equal the in-sample ones. The recorded setting (lateral 1) gives KGE 0.618; lateral 10 gives 0.634.
 - **Depth matching.** The one-store tables select or average layers as the Evaluation page describes. Only the layered step is scored per probe depth.

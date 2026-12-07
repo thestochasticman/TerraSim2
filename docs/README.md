@@ -100,6 +100,7 @@ These pages describe the code on `soil-physics-with-python` at commit `b8eebfc` 
 - [Agreement with the recorded evaluation](calibration.md#agreement-with-the-recorded-evaluation)
 - [Results on 7 December 2026](calibration.md#results-on-7-december-2026)
 - [Layered step](calibration.md#layered-step)
+- [Sensor offsets](calibration.md#sensor-offsets)
 - [Limitations](calibration.md#limitations)
 
 ### [Ingest](ingest.md)
