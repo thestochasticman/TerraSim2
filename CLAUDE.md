@@ -33,6 +33,7 @@ Process-based soil moisture modelling on terrain, with a React app for visualisi
 - `calibration/` chooses a site's settings from a grid and reports how the choice holds on observations it was not chosen on. `python -m calibration.f.calibrate_site <stub>` runs every configuration once (`evaluate_grid`, each a `run_configuration` keeping only the observed cells), stores what each says at every observation, then `cross_validate_grid` holds out each consecutive period of the record in turn. Results go to `$TERRASIM2_CALIBRATION/<stub>` or `.calibration/<stub>` (ignored by git); `--reuse` scores a stored grid again without running.
 - A configuration is a `RunRequest`, prepared exactly as the service prepares it, except the start state: every cell starts at the mean content observed on the first survey date (`compute_initial_moisture`), which is what `docs/evaluation.md` did. `run_configuration`'s test reproduces the recorded Tarrawarra row.
 - How each site is scored (root depth, which layers, averaged or not) is a `ScoringTarget` in `lookup_site_target`. The objective decides the choice: at Tarrawarra KGE prefers no aspect and NSE or the within-date correlation prefer aspect 2.
+- `--step layered` calibrates `step_layered_bucket_model` against every probe depth within a 1 m root zone, each observation read over its own interval, with `root_scale` in the grid (a large finite value for even roots, never infinity). Results go to `<stub>_layered`. Run stores, the service and the visualiser do not carry layers yet.
 - On Gadi a grid runs as a job: `python -m gadi.f.submit_command --name ts2-cal-<site> --ncpus 8 --mem 32 --hours 1 --set TERRASIM2_CALIBRATION=<folder> -- python -m calibration.f.calibrate_site <stub> --workers 8`.
 
 ## Gadi
@@ -235,21 +236,23 @@ TerraSim2/
 │   ├── tests.py
 │   ├── k/
 │   │   ├── scoring_target.py    # frozen dataclass: stub, root_depth, the observation layers scored, average_layers (one mean per station-day, complete days only); to_dict, from_dict
-│   │   └── parameter_grid.py    # candidate values per RunRequest field; list_configurations() -> every combination as a dict
+│   │   └── parameter_grid.py    # candidate values per RunRequest field; list_configurations() -> every combination as a dict; LAYERED_FIELDS (root_scale) may be gridded too, split_configuration separates them from the request's
 │   └── f/
-│       ├── lookup_site_target.py       # stub -> ScoringTarget; SITE_TARGETS records how docs/evaluation.md scored the five sites
+│       ├── lookup_site_target.py       # stub -> ScoringTarget; SITE_TARGETS records how docs/evaluation.md scored the five sites; with layered=True, LAYERED_SITE_TARGETS: a 1 m root zone and every probe depth in it, each on its own (mri, llara, sasmas_stanley)
 │       ├── select_observations.py      # (SiteObservations, ScoringTarget) -> the observations scored, layers averaged per station-day when asked
 │       ├── compute_initial_moisture.py # (observations, SoilHydraulics) -> start state mm: every cell at the first survey date's mean content, between empty and saturated
 │       ├── run_configuration.py        # (RunRequest, observations, model_inputs folder) -> modelled content per observation, via run_model_at_cells
+│       ├── run_layered_configuration.py # (RunRequest, observations, model_inputs folder, root_scale) -> the layered step's content per observation over the observation's own depth interval
+│       ├── score_by_layer.py           # (observations, modelled) -> score_configuration's scores per depth interval, shallowest first
 │       ├── score_configuration.py      # (observations, modelled) -> score_pairs' scores plus within_date_r (pattern in space) and per_station_r (timing), means over groups with enough pairs
 │       ├── compute_objective_value.py  # (scores, objective) -> one number, larger better; OBJECTIVES; NaN ranks last
 │       ├── split_dates_into_folds.py   # (dates, n_folds) -> the consecutive period each observation falls in
 │       ├── cross_validate_grid.py      # (observations, modelled (C, N), n_folds, objective) -> the in-sample choice and scores beside the scores pooled from periods each held out of its own choice
 │       ├── read_git_commit.py          # folder -> the checkout's commit, "+changes" when tracked files differ
-│       ├── evaluate_grid.py            # (ScoringTarget, ParameterGrid, folder, step, workers) -> folder with observations/, modelled.npy (C, N) and grid.json; FORMAT_VERSION
+│       ├── evaluate_grid.py            # (ScoringTarget, ParameterGrid, folder, step, workers) -> folder with observations/, modelled.npy (C, N) and grid.json; FORMAT_VERSION; step "layered" runs run_layered_configuration
 │       ├── read_grid_results.py        # folder -> record, target, configurations, observations, modelled
 │       ├── render_report.py            # report dict -> text: in-sample and held-out rows, the chosen settings, each period
-│       └── calibrate_site.py           # `python -m calibration.f.calibrate_site <stub> [--set name=v1,v2] [--objective kge] [--folds 4] [--workers N] [--reuse]`: evaluate_grid then cross_validate_grid; writes report.json and report.txt; DEFAULT_VALUES is the 504-configuration grid
+│       └── calibrate_site.py           # `python -m calibration.f.calibrate_site <stub> [--set name=v1,v2] [--objective kge] [--folds 4] [--workers N] [--reuse]`: evaluate_grid then cross_validate_grid; writes report.json and report.txt; DEFAULT_VALUES is the 504-configuration grid; `--step layered` uses the layered target, writes to <stub>_layered and reports by depth
 └── app/                   # the visualiser and the service it talks to
     ├── api/               # Python service: own k/, f/, tests.py (PASS/SKIP/FAIL, --watch); imports terrasim2
     │   ├── k/run_request.py        # pydantic RunRequest: stub, step (bucket | routed | subsurface), stress_exponent, initial_fullness, root_depth, percolation_fraction, rain_hours, lateral_multiplier, aspect_strength, cover_strength, tree_root_depth (optional), write_every_days, chunk_days, record_fluxes
