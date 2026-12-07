@@ -28,6 +28,13 @@ Process-based soil moisture modelling on terrain, with a React app for visualisi
 - `app/api` is the service the visualiser talks to. A `RunRequest` (site stub plus model and store settings, including the root depth) and the inputs' write time hash to a run id; the same request on the same inputs is the same run, and a complete store is served without rerunning. Runs execute as a separate process (`execute_run`) so the service stays responsive. Readers never go past `days_written`.
 - Routes: `GET /sites`, `POST /runs`, `GET /runs/{id}`, `GET /runs/{id}/terrain`, `GET /runs/{id}/moisture/{t}` (float32 bytes), `GET /runs/{id}/series`, `GET /runs/{id}/comparison` (scores against the site's observations, overall, per survey date and per station; 404 for a site without observations), `GET /runs/{id}/pairs` (every observation with the run's value at it, six float32 columns), `GET /soils/retention` (the book's retention curves per texture), `GET /soils/texture` (the USDA triangle on a grid, classified), `GET /soils/column` (one layered column's available water; query `textures`, `root_depth`, `model`). Start it with `python -m app.api.f.serve [port]` from the repo root in the `borevitz_lab` environment.
 
+## Gadi
+
+- `gadi/` runs the app on NCI Gadi. One PBS job on a compute node hosts the service and the viewer together; the laptop reaches the viewer through an ssh tunnel via a login node. `python -m gadi.f.start_app` on a login node submits the job (or reuses the live one named `ts2-app`) and prints the tunnel command; `python -m gadi.f.open_tunnel --user <nci user>` on the laptop finds the job and opens the tunnel.
+- The job script is rendered from `PbsResources` and `AppEnvironment`, never hand-written; scripts and logs go to `.gadi/` (ignored by git) unless `TERRASIM2_GADI_JOBS` says otherwise.
+- The environment is conda, `borevitz_lab` from `environment.yml`, not a venv. A login node kills the conda solve at about 4 GB, so `python -m gadi.f.build_environment` builds it in a `copyq` job, whose nodes reach the internet (an `express` job did not): `conda create` from the file's packages, or `conda install` into an environment that already exists, then the lab packages from their checkouts beside the repository.
+- `gadi` imports nothing from `terrasim2`, `troi_ingest` or `app`, and nothing imports it; it starts the app by its commands.
+
 ## Python structure
 
 - Python 3.12 or later. Use modern syntax directly (`X | None`, `tuple[int, int]`). No `from __future__ import annotations`.
@@ -44,6 +51,7 @@ Process-based soil moisture modelling on terrain, with a React app for visualisi
 ```
 TerraSim2/
 ├── CLAUDE.md
+├── environment.yml        # the borevitz_lab conda environment: Python 3.11, the model's, service's and ingest's packages, Node; lab packages installed from sibling checkouts
 ├── tests.py               # terrasim2 runner; --all, <file>, --watch (a: all, q: quit)
 ├── .tests_cache.json      # written by tests.py; per-file hash of last passing version
 ├── terrasim2/
@@ -158,6 +166,31 @@ TerraSim2/
 │       ├── ingest_vegetation.py         # (stub, thresholds) -> VegetationMap: the reference period's features classified, provenance in meta
 │       ├── ingest_site_vegetation.py    # stubs -> {stub: folder}; `python -m troi_ingest.f.ingest_site_vegetation [stubs]`; checks the shape against the committed inputs
 │       └── ingest_site_observations.py  # stubs -> {stub: folder}; `python -m troi_ingest.f.ingest_site_observations [stubs]`; checks the shape against the committed inputs
+├── gadi/                  # run the app on NCI Gadi through PBS and reach it over an ssh tunnel; own k/, f/, tests.py (PASS/SKIP/FAIL, SKIP without PBS); standard library only, imports nothing of ours
+│   ├── tests.py
+│   ├── k/
+│   │   ├── pbs_resources.py     # frozen dataclass: project, storage, name, queue, ncpus, mem_gb, jobfs_gb, walltime_hours; render_directives() -> the #PBS lines
+│   │   ├── app_environment.py   # frozen dataclass: repo, conda_exe, jobs_dir, conda_env, troi_out_dir, troi_tmp_dir, api_port, viewer_port; list_paths()
+│   │   ├── job_status.py        # job_id, state (queued | running | finished | unknown), host (the compute node), name
+│   │   └── environment_spec.py  # frozen dataclass: a conda environment file's name, channels and package specifications
+│   └── f/
+│       ├── compute_storage_directive.py # paths -> "gdata/xe2+scratch/xe2": the mounts a job needs to see them
+│       ├── render_app_script.py # (PbsResources, AppEnvironment) -> the job script: activate conda, service on loopback, viewer on every interface, end when either stops
+│       ├── find_pbs_command.py  # qsub | qstat | qdel -> its path, on the path or in /opt/pbs/default/bin
+│       ├── parse_job_statuses.py # `qstat -f -F json` output -> list of JobStatus
+│       ├── read_job_status.py   # job id -> JobStatus through qstat -x; unknown when the scheduler has no such job
+│       ├── find_job.py          # job name -> the user's running (else queued) job of that name, or None; takes qstat output fetched elsewhere
+│       ├── submit_job.py        # (script, folder, name) -> job id; writes {folder}/{name}.pbs and runs qsub there
+│       ├── stop_job.py          # job id -> qdel; False when there is nothing to stop
+│       ├── wait_for_job_host.py # job id -> the node once running; raises if it finishes first or stays queued past the timeout
+│       ├── build_tunnel_command.py # (node, ports, user, login host) -> ssh -N -L port:node:port user@gadi.nci.org.au
+│       ├── read_app_environment.py # environment variables -> AppEnvironment (CONDA_EXE, TERRASIM2_CONDA_ENV, TERRASIM2_GADI_JOBS, TROI_OUTDIR, TROI_TMPDIR, ports)
+│       ├── start_app.py         # `python -m gadi.f.start_app` on a login node: reuse or submit the app job, wait for its node, print the tunnel command
+│       ├── open_tunnel.py       # `python -m gadi.f.open_tunnel --user <nci user>` on the laptop: find the running job over ssh and forward the viewer's port
+│       ├── parse_environment_spec.py # environment.yml text -> EnvironmentSpec, without a YAML library; refuses a pip block
+│       ├── read_conda_dirs.py   # conda executable -> the folders it keeps environments and packages in, which a build job must mount
+│       ├── render_environment_script.py # (PbsResources, AppEnvironment, EnvironmentSpec, lab checkouts) -> the build job: conda create, or install into an existing environment, libmamba and the spec's channels only, then the lab packages editable; READY at the end
+│       └── build_environment.py # `python -m gadi.f.build_environment` on a login node: submit that job on copyq (1 core, 16 GB) unless one is live; LAB_REPOS names the checkouts
 └── app/                   # the visualiser and the service it talks to
     ├── api/               # Python service: own k/, f/, tests.py (PASS/SKIP/FAIL, --watch); imports terrasim2
     │   ├── k/run_request.py        # pydantic RunRequest: stub, step (bucket | routed | subsurface), stress_exponent, initial_fullness, root_depth, percolation_fraction, rain_hours, lateral_multiplier, aspect_strength, cover_strength, tree_root_depth (optional), write_every_days, chunk_days, record_fluxes

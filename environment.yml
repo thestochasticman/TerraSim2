@@ -1,0 +1,49 @@
+# The borevitz_lab environment: everything TerraSim2 needs, on a laptop or on Gadi.
+#
+#   conda env create -f environment.yml
+#   conda activate borevitz_lab
+#   pip install --no-deps -e ../troi -e ../pysilo -e ../pyslga -e ../pycopdem -e ../pysentinel2
+#
+# The lab packages are installed from their checkouts beside this repository, not from here,
+# because the branch differs by machine (Gadi uses each repository's `gadi` branch). Their
+# dependencies are the conda packages below, hence --no-deps. Then `npm install` in app/visualiser.
+#
+# On Gadi a login node cannot run the solve; `python -m gadi.f.build_environment` does all of the
+# above in a job. It reads this file without a YAML library: keep to one `- package` per line.
+name: borevitz_lab
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.11
+  - pip
+  # terrasim2: the model and its run stores
+  - numpy
+  - zarr>=3
+  # app/api: the service
+  - fastapi
+  - uvicorn
+  - pydantic
+  - httpx
+  # app/visualiser
+  - nodejs=22
+  # troi_ingest and the lab packages it calls
+  - pandas
+  - pyarrow
+  - xarray
+  - dask
+  - rasterio
+  - rioxarray
+  - pyproj
+  - affine
+  - pysheds
+  - odc-stac
+  - odc-geo
+  - pystac
+  - pystac-client
+  - opencv
+  - requests
+  - urllib3
+  - attrs
+  - tabulate
+  - typing_extensions
