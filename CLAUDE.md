@@ -207,10 +207,13 @@ TerraSim2/
 │       ├── build_environment.py # `python -m gadi.f.build_environment` on a login node: submit that job on copyq (1 core, 16 GB) unless one is live; LAB_REPOS names the checkouts
 │       ├── render_command_script.py # (PbsResources, AppEnvironment, command, variables) -> a job that activates conda, exports the variables and runs the command from the repo
 │       └── submit_command.py    # `python -m gadi.f.submit_command --name <job> --queue copyq --hours 10 --set NAME=VALUE -- <command>`: run any repo command as a job unless one of that name is live
-├── oznet/                 # the OzNet (Murrumbidgee soil moisture network) archive: list it, download it, resumably; own k/, f/, tests.py (SKIP when the server is unreachable); download needs the standard library only
+├── oznet/                 # the OzNet (Murrumbidgee soil moisture network) archive: list it, download it, resumably, locate its stations and read their workbooks into daily series; own k/, f/, tests.py (SKIP when the server or the archive is not there); download needs the standard library only, reading needs xlrd and NumPy
 │   ├── tests.py
 │   ├── k/
-│   │   └── oznet_file.py        # frozen dataclass: site, station, year, period, url; is_core (the 38 stations with published coordinates), is_tower (the JAXA flux tower), select("core" | "tower" | "all"); get_local_path(root) mirrors the archive below webData
+│   │   ├── oznet_file.py        # frozen dataclass: site, station, year, period, url; is_core (the 38 stations with published coordinates), is_tower (the JAXA flux tower), select("core" | "tower" | "all"); get_local_path(root) mirrors the archive below webData
+│   │   ├── station.py           # frozen dataclass: code, latitude, longitude (degrees), elevation (m), description; site (the catchment, from the code's letter)
+│   │   ├── sensor.py            # frozen dataclass: variable (soil_moisture | suction | temperature | rainfall), depth_top, depth_bottom (m), units; is_calibrated (False for raw probe periods); to_dict, from_dict
+│   │   └── station_series.py    # one station's daily means: code, dates, sensors, values (S, D), counts (readings behind each mean); FORMAT_VERSION; select_sensors(variable)
 │   └── f/
 │       ├── parse_manifest.py    # the server's jsonData.json -> list of OznetFile, the URL pulled from each entry's HTML anchor
 │       ├── fetch_url.py         # url -> bytes by urllib, the URL percent-encoded first (the tower's folders have spaces); HTTPError carries the status
@@ -218,7 +221,16 @@ TerraSim2/
 │       ├── download_file.py     # (OznetFile, root) -> fetched or already held; written to .part then renamed, so a cut-off download never looks complete
 │       ├── download_files.py    # many files, WORKERS (12) connections at once since the server limits each to about 10 kB/s; failures reported, not fatal
 │       ├── download_documents.py # the archive's five reports and the tower's variable table -> {root}/documentation/
-│       └── download_archive.py  # `python -m oznet.f.download_archive [--root | $OZNET_DIR] [--stations core|tower|all]`: download the selection's missing files and the documents, write {root}/manifest.json listing every file the server has and whether it is held; safe to rerun
+│       ├── download_archive.py  # `python -m oznet.f.download_archive [--root | $OZNET_DIR] [--stations core|tower|all]`: download the selection's missing files and the documents, write {root}/manifest.json listing every file the server has and whether it is held; safe to rerun
+│       ├── parse_station_page.py # a station's page on the OzNet site -> Station (position, elevation, description)
+│       ├── download_stations.py # `python -m oznet.f.download_stations [--root | $OZNET_DIR]`: the 38 CORE_STATIONS' pages -> {root}/stations.json
+│       ├── parse_column_header.py # a workbook column's name and units -> Sensor or None; depths from the name ("0-30cm", a point depth as a POINT_LENGTH interval about it)
+│       ├── read_workbook.py     # one .xls -> (times, sensors, values (S, N)) from its "<n>min Data" sheet; the archive's missing codes (-99 and below) become NaN
+│       ├── compute_daily_means.py # (times, values) -> (dates, means, counts) per calendar day, NaN ignored; a reading at midnight closes the day before
+│       ├── read_station_series.py # (root, code) -> StationSeries of soil moisture and suction from every workbook the station has; unreadable workbooks skipped, moisture outside 0-100 % dropped
+│       ├── write_station_series.py # StationSeries -> folder (manifest.json, series.npz)
+│       ├── load_station_series.py # folder -> StationSeries; refuses other FORMAT_VERSIONs
+│       └── prepare_daily_series.py # `python -m oznet.f.prepare_daily_series [--root | $OZNET_DIR] [stations]`: every station's workbooks -> {root}/daily/<code>/
 ├── calibration/           # choose a site's settings reproducibly and say how the choice holds on data it did not see; own k/, f/, tests.py; imports terrasim2 and app.api (RunRequest, prepare_inputs)
 │   ├── tests.py
 │   ├── k/

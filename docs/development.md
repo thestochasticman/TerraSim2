@@ -49,7 +49,21 @@ python -m gadi.f.submit_command --name ts2-oznet --queue copyq --hours 10 --set 
 - `core` is the 38 stations whose coordinates are published; `tower` is the JAXA flux tower at Yanco; `all` adds the Yanco focus grid, which has no published coordinates.
 - Files already held are skipped, so the command resumes after an interruption and picks up new seasons later. `{root}/manifest.json` lists every file the server has and whether it is held. The archive's five reports and the tower's variable table go to `{root}/documentation/`.
 - On 7 December 2026 the core stations (2,202 files) and the tower (80 files) were downloaded to `/g/data/xe2/ya6227/data/oznet` on Gadi, 5.9 GB in all, in under an hour from a `copyq` node. Nine Yanco files of autumn 2021 are listed with a capital letter the server does not have; the downloader asks again in lower case.
-- Nothing in the repository reads the workbooks yet.
+
+The stations and their records are read by two further commands, which need `xlrd` and NumPy (both in `environment.yml`):
+
+```
+python -m oznet.f.download_stations [--root <folder> | $OZNET_DIR]              # {root}/stations.json: position and elevation of the 38 core stations
+python -m oznet.f.prepare_daily_series [--root <folder> | $OZNET_DIR] [stations] # {root}/daily/<code>/: manifest.json and series.npz
+```
+
+- A workbook's `<n>min Data` sheet has the column names in its second row and the units in its third. `parse_column_header` turns each soil moisture, suction, temperature or rainfall column into a `Sensor` with a depth interval in metres; a probe named by one depth is given 0.05 m about it. Values at or below −90 are the archive's missing codes and are read as NaN.
+- `read_station_series` pools every workbook of a station, keeps soil moisture and suction, and averages each sensor per calendar day (`compute_daily_means`); `counts` keeps how many readings each mean rests on. Soil moisture outside 0 to 100 % is dropped. Temperature and rainfall columns are parsed but not yet kept.
+- A soil moisture `Sensor` whose units are not a volumetric content (`mSec`, the raw period of a probe) has `is_calibrated` false. K5 and Y3 each carry four such sensors.
+- `load_station_series` reads a station's folder back with NumPy and the standard library only.
+- On 7 December 2026 all 38 stations were prepared on Gadi in about four minutes, 4.1 MB in `{root}/daily`. Every station has 0–0.3, 0.3–0.6 and 0.6–0.9 m, and most a surface probe as well (0–0.05, 0–0.07 or 0–0.08 m); the Adelong, Kyeamba and Murrumbidgee stations and Y3 also have suction. Two workbooks could not be opened and were skipped: `murrumbidgee/m3/m3_03_wi_sm.xls` and `yanco/y10/y10_19_sp_sm.xls`.
+- On the OzNet site the descriptions of M5 and M7 read as if exchanged. `stations.json` holds them as published.
+- Not done: the stations are not model sites. That needs inputs prepared around each station (`troi_ingest`) and the series turned into `SiteObservations`.
 
 ## Tests
 
