@@ -7,6 +7,7 @@ from terrasim2.f.compute_layer_thickness_in_depth import compute_layer_thickness
 from terrasim2.f.estimate_saturated_conductivity import estimate_saturated_conductivity
 from terrasim2.k.campbell_params import CampbellParams
 from terrasim2.k.cell_to_tile_map import CellToTileMap
+from terrasim2.k.soil_column import SoilColumn
 from terrasim2.k.soil_conventions import SoilConventions
 from terrasim2.k.soil_hydraulics import SoilHydraulics
 from terrasim2.k.soil_texture import SoilTexture
@@ -164,6 +165,53 @@ class SoilLayers:
             theta_wp[known] = compute_campbell_water_content(self.conventions.wilting_point_suction, params)
         return SoilHydraulics(capacity, root_depth, k_sat, b, theta_s, theta_fc, theta_wp)
 
+    def compute_column(self, root_depth: float) -> SoilColumn:
+        """Each cell's soil as the stack of layers the roots reach, every layer keeping its own curve.
+
+        Where ``compute_hydraulics`` averages the curves into one soil,
+        this keeps each layer: its thickness within the root depth, its
+        plant store (the stored available fraction times that thickness),
+        and from its own Campbell curve the saturated conductivity
+        (eq. 6.34) and the contents at field capacity and wilting point.
+        The capacities sum to ``compute_capacity(root_depth)``.
+
+        Parameters
+        ----------
+        root_depth : float, m
+            Positive, one value for the whole terrain, and no deeper than
+            the last layer.
+
+        Returns
+        -------
+        SoilColumn
+            Its last layer cut off at the root depth. NaN per cell and
+            layer where the soil is unknown.
+        """
+        if self.campbell is None:
+            raise ValueError("these soil layers carry no retention curve, so no column can be built")
+        depth = float(root_depth)
+        if not 0 < depth <= self.layer_bounds[-1]:
+            raise ValueError(f"root_depth must be within (0, {self.layer_bounds[-1]}] m, got {root_depth}")
+        thickness = compute_layer_thickness_in_depth(self.layer_bounds, depth)
+        reached = np.flatnonzero(thickness > 0)
+        bounds = np.concatenate([[0.0], np.cumsum(thickness[reached])])
+        shape = (reached.size, *self.shape)
+        capacity, k_sat, b, theta_s, theta_fc, theta_wp = (np.full(shape, np.nan) for _ in range(6))
+        for i, layer in enumerate(reached):
+            curve = self.campbell[:, layer]
+            known = np.isfinite(curve).all(axis=0)
+            per_tile = np.full((5, self.n_tiles), np.nan)
+            if np.any(known):
+                params = CampbellParams(curve[0, known], curve[1, known], curve[2, known])
+                per_tile[0, known] = estimate_saturated_conductivity(params.theta_s, params.psi_e, params.b)
+                per_tile[1, known] = params.b
+                per_tile[2, known] = params.theta_s
+                per_tile[3, known] = compute_campbell_water_content(self.conventions.field_capacity_suction, params)
+                per_tile[4, known] = compute_campbell_water_content(self.conventions.wilting_point_suction, params)
+            k_sat[i], b[i], theta_s[i], theta_fc[i], theta_wp[i] = (self.cell_map.spread_to_cells(row) for row in per_tile)
+            capacity[i] = self.cell_map.spread_to_cells(self.available_fraction[layer]) * thickness[layer] * 1000.0
+        return SoilColumn(bounds, capacity, k_sat, b, theta_s, theta_fc, theta_wp)
+
     def get_texture_on_cells(self, layer: int) -> np.ndarray:
         """One layer's textural class laid out over the cells.
 
@@ -295,9 +343,32 @@ def t5():
             raise AssertionError("expected ValueError for a bad field")
 
 
+def t6():
+    """A column to 0.5 m keeps three layers, the last cut to 0.2 m; its capacities sum to compute_capacity; each layer
+    reads its own curve; one layer alone equals compute_hydraulics at that depth; no curve or a depth past the soil is refused."""
+    layers = _fixture(with_curve=True)
+    column = layers.compute_column(0.5)
+    assert column.n_layers == 3 and np.allclose(column.bounds, [0.0, 0.1, 0.3, 0.5]) and column.shape == (2, 3)
+    assert np.allclose(column.capacity.sum(axis=0), layers.compute_capacity(0.5))
+    assert np.allclose(column.capacity[:, 0, 0], [0.035 * 100.0, 0.035 * 200.0, 0.148 * 200.0])
+    assert np.allclose(column.theta_s[:, 0, 0], [0.37, 0.37, 0.50]) and np.allclose(column.b[:, 0, 2], 4.55)
+    assert column.theta_fc[2, 0, 0] > column.theta_fc[0, 0, 0], "clay under sand holds more at field capacity"
+    shallow, single = layers.compute_column(0.1), layers.compute_hydraulics(0.1)
+    for name in ("capacity", "k_sat", "b", "theta_s", "theta_fc", "theta_wp"):
+        assert np.allclose(getattr(shallow, name)[0], getattr(single, name)), name
+    for attempt in (lambda: _fixture().compute_column(0.3), lambda: layers.compute_column(1.5), lambda: layers.compute_column(0.0)):
+        try:
+            attempt()
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("expected ValueError")
+
+
 def t():
     t1()
     t2()
     t3()
     t4()
     t5()
+    t6()
