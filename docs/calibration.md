@@ -71,6 +71,43 @@ What the results say:
 - **Llara and SASMAS Stanley stay poor under every configuration.** The best of 504 gives NSE 0.05 at Llara and −0.73 at SASMAS Stanley, where the bias is +0.056. This agrees with the Evaluation page's reading that the soil input or the sensors limit these sites, not the settings.
 - **Settings at the edge of the grid.** Llara chose the largest cover strength tried (8) and SASMAS Stanley the largest lateral multiplier (30). The grid does not bound them.
 
+## Layered step
+
+`--step layered` calibrates `step_layered_bucket_model` ([Process steps](process-steps.md#layered-step-step_layered_bucket_model)). Three things differ:
+
+- **Target.** `lookup_site_target(stub, layered=True)` gives a 1.0 m root depth and every probe depth within it, not averaged: MRI 0.05–0.15, 0.25–0.35, 0.45–0.55 and 0.75–0.85 m; Llara nine probes from 0.05–0.15 to 0.85–0.95 m; SASMAS Stanley 0–0.3, 0–0.6 and 0–0.9 m. Tarrawarra and Esdale have no layered target.
+- **Reading.** `run_layered_configuration` reads the run at each observation over the observation's own depth interval (`compute_interval_water_content`). Every layer starts at the first survey date's mean content.
+- **Grid.** `root_scale` joins the grid as a value that is not a `RunRequest` field. Use a large finite value such as 100 for even roots; infinity cannot be written to `report.json`. The report adds the in-sample choice's scores per depth (`score_by_layer`). Results go to `<stub>_layered`.
+
+```
+python -m calibration.f.calibrate_site llara --step layered --set percolation_fraction=0,0.01,0.05,0.2,1 \
+    --set cover_strength=0,4 --set root_scale=0.1,0.3,100 --workers 16
+```
+
+Results on 7 December 2026, objective KGE, four periods, lateral 1 and aspect 0 throughout. Llara and SASMAS Stanley: percolation {0, 0.01, 0.05, 0.2, 1} × cover {0, 4} × root scale {0.1, 0.3, 100}, 30 configurations. MRI: percolation {0, 0.05, 1} × root scale {0.1, 0.3, 100}, 9 configurations.
+
+| Site | Observations | In sample: KGE, NSE, bias | Held out: KGE, NSE, bias | Chosen in sample |
+|---|---|---|---|---|
+| MRI | 110,844 | 0.482, 0.232, +0.002 | 0.482, 0.232, +0.002 | percolation 0, root scale 0.3 |
+| Llara | 251,001 | 0.161, −0.009, +0.043 | 0.148, −0.111, +0.030 | percolation 0.01, cover 4, root scale 0.1 |
+| SASMAS Stanley | 8,936 | 0.131, −0.328, +0.056 | 0.105, −0.198, +0.049 | percolation 0.2, cover 4, root scale 0.1 |
+
+The in-sample choice by depth (bias, NSE, per-station r):
+
+| Site | Shallowest | Deepest |
+|---|---|---|
+| MRI | 0.05–0.15 m: −0.024, 0.36, 0.67 | 0.75–0.85 m: +0.045, −0.09, 0.65 |
+| Llara | 0.05–0.15 m: −0.006, 0.19, 0.66 | 0.85–0.95 m: +0.057, −0.09, 0.16 |
+| SASMAS Stanley | 0–0.3 m: +0.057, −0.62, 0.63 | 0–0.9 m: +0.108, −2.66, 0.30 |
+
+What the results say:
+
+- **MRI is the one site where the layered step holds up.** All four periods chose the same configuration. Timing holds to 0.85 m (per-station r 0.65 to 0.74 at every depth) while NSE falls from 0.36 at the surface to −0.09 at 0.75–0.85 m, where the model is 0.045 too wet.
+- **Llara loses its timing with depth.** Per-station r falls from 0.66 at 0.05–0.15 m to 0.16 at 0.85–0.95 m, and the bias grows from −0.006 to between +0.03 and +0.09 below 0.35 m.
+- **Deep layers are too wet at all three sites.** A deep layer loses water only to the roots' share there and, when above field capacity, to drainage; nothing draws water back up.
+- **The root scale sits at the grid's edge at Llara and SASMAS Stanley** (0.1 m, the smallest tried), so it is not bounded.
+- **The numbers are not comparable with the one-store table above.** These score every probe separately to 1 m; those score one average over 0.3 m.
+
 ## Limitations
 
 - **The start state uses the first survey.** Every configuration starts from the first date's mean content, so the first period's observations are not independent of its runs. There is no spin-up.
@@ -78,4 +115,4 @@ What the results say:
 - **One objective.** A configuration is chosen by one score. Level, pattern and timing are reported, but not combined.
 - **Grid, not search.** The values are those tried by hand. There is no sensitivity or uncertainty analysis beyond the ranking in `report.json`.
 - **MRI.** One configuration takes about 6 minutes of processor time there, so the full grid was not run. The grid was lateral {1, 10} × aspect {0, 1} × percolation {0, 0.01, 0.05, 0.2} × cover {0, 1, 4}, 48 configurations, 21 minutes on 16 cores. Three of the four periods chose the in-sample configuration and the fourth differed only in aspect, which scores the same here, so the held-out scores equal the in-sample ones. The recorded setting (lateral 1) gives KGE 0.618; lateral 10 gives 0.634.
-- **Depth matching is unchanged.** The model compared here holds one store over the root depth, so the targets select or average layers as the Evaluation page describes.
+- **Depth matching.** The one-store tables select or average layers as the Evaluation page describes. Only the layered step is scored per probe depth.

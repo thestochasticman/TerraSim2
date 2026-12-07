@@ -15,7 +15,7 @@ These pages describe the code on `soil-physics-with-python` at commit `b8eebfc` 
 7. **[Vegetation](vegetation.md)**: the tree–grass map, tree root depth, the demand factor
 8. **[Observations](observations.md)**: observation records, preparation, pairing and scores
 9. **[Evaluation](evaluation.md)**: settings and scores at five sites, with provenance and limitations
-10. **[Calibration](calibration.md)**: choosing settings from a grid with part of the record held out; results at four sites
+10. **[Calibration](calibration.md)**: choosing settings from a grid with part of the record held out; results at five sites, and the layered step by depth
 11. **[Ingest](ingest.md)**: `troi_ingest`, sources and treatment
 12. **[Service](service.md)**: `app/api`, the run request, routes, known limitations
 13. **[Visualiser](visualiser.md)**: `app/visualiser`, pages, the bucket view and structure
@@ -55,6 +55,7 @@ These pages describe the code on `soil-physics-with-python` at commit `b8eebfc` 
 - [Closed bucket: `step_bucket_model`](process-steps.md#closed-bucket-step_bucket_model)
 - [Routed bucket: `step_routed_bucket_model`](process-steps.md#routed-bucket-step_routed_bucket_model)
 - [Subsurface step: `step_subsurface_bucket_model`](process-steps.md#subsurface-step-step_subsurface_bucket_model)
+- [Layered step: `step_layered_bucket_model`](process-steps.md#layered-step-step_layered_bucket_model)
 - [Cascade order](process-steps.md#cascade-order)
 - [Settings applied outside the step](process-steps.md#settings-applied-outside-the-step)
 - [Not represented](process-steps.md#not-represented)
@@ -98,6 +99,7 @@ These pages describe the code on `soil-physics-with-python` at commit `b8eebfc` 
 - [Running it](calibration.md#running-it)
 - [Agreement with the recorded evaluation](calibration.md#agreement-with-the-recorded-evaluation)
 - [Results on 7 December 2026](calibration.md#results-on-7-december-2026)
+- [Layered step](calibration.md#layered-step)
 - [Limitations](calibration.md#limitations)
 
 ### [Ingest](ingest.md)
