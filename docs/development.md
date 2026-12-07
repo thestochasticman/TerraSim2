@@ -12,7 +12,28 @@
 - **Service.** `app/api` adds FastAPI, pydantic and uvicorn.
 - **Viewer.** Node, run in `app/visualiser` after `npm install`. Node 22.23 is in use, with Next.js 16.4.3, React 19.3 and three.js 0.186.
 
-There is no lock file for the Python dependencies and no environment specification in the repository. Run every command from the repository root unless stated otherwise.
+`environment.yml` at the repository root specifies the environment (`conda env create -f environment.yml`, then the lab packages from their checkouts as its header says). There is no lock file for the Python dependencies. Run every command from the repository root unless stated otherwise.
+
+## Running on Gadi
+
+`gadi/` serves the app from an NCI Gadi compute node. One PBS job hosts the service and the viewer; a laptop reaches the viewer through an ssh tunnel via a login node.
+
+```
+# on a Gadi login node, from the repository root, in a shell where conda works
+export TROI_OUTDIR=/g/data/<project>/<user>/Troi-Outputs   # where runs are kept; Troi's default is in the home directory
+python -m gadi.f.start_app [--queue normal] [--hours 4] [--ncpus 2] [--mem 8]
+
+# on the laptop, from the repository root
+python -m gadi.f.open_tunnel --user <nci user>
+# then open http://localhost:3000/runs
+```
+
+- `start_app` reuses a queued or running job named `ts2-app` and otherwise submits one, waits for its node and prints the job id, the log files and the ssh command. Stop the job with `qdel <job id>`. Scripts and logs go to `.gadi/`, which git ignores.
+- `open_tunnel` needs only the standard library. It makes two ssh connections, one to list the jobs and one for the tunnel.
+- The viewer listens on every interface of the compute node so the login node can forward to it. The service listens on the node's loopback and is reached through the viewer's `/api/*`.
+- The environment is `borevitz_lab` from `environment.yml`, built on Gadi by `python -m gadi.f.build_environment` from a login node. On a login node itself the conda solve is killed at about 4 GB of memory, so that command submits a `copyq` job (1 core, 16 GB) which creates the environment, or installs the file's packages into one that exists, and then installs the lab packages from their checkouts beside the repository (`--lab-root` for elsewhere). The job's output in `.gadi/` ends with `READY borevitz_lab`. On 7 December 2026 the environment was built by a hand-written job with the same conda command, which reached conda-forge, peaked at 4.5 GB and took 46 minutes; the job `build_environment` renders had not been run by that date. A job on the `express` queue on 30 November 2026 had no outbound network.
+- Next's native compiler needs a newer C library than Gadi's, so the job runs `next dev --webpack` with the WebAssembly compiler, `@next/swc-wasm-nodejs`, a development dependency of the viewer.
+- On 7 December 2026 a job started this way on the `normal` queue served `/runs` and `/api/sites` to a login node and a stored run's day through the viewer. The tunnel from a laptop was not exercised that day.
 
 ## Tests
 

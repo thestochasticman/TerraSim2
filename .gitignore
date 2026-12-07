@@ -4,3 +4,5 @@ __pycache__/
 troi_ingest/.tests_cache.json
 .venv/
 app/api/.tests_cache.json
+.gadi/
+gadi/.tests_cache.json
