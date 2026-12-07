@@ -65,6 +65,7 @@ These pages describe the code on `soil-physics-with-python` at commit `b8eebfc` 
 - [The loop](runs.md#the-loop)
 - [The run store](runs.md#the-run-store)
 - [Reading a run](runs.md#reading-a-run)
+- [Layer profiles for a plant model](runs.md#layer-profiles-for-a-plant-model)
 - [Service runs](runs.md#service-runs)
 - [Compute time](runs.md#compute-time)
 

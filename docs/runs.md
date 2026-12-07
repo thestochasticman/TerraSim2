@@ -43,6 +43,22 @@ Both arrays are created filled with NaN.
 
 Volumetric water content is θ = θwp + moisture / root depth (`compute_water_content`). This assumes the cell's water is spread evenly over the root depth.
 
+## Layer profiles for a plant model
+
+A plant model with a layered soil reads the volumetric content of each layer and turns it into a water potential with a retention curve. `LayerProfiles` carries both for chosen cells: `theta` (day × layer × cell, m³/m³) and each layer's Campbell curve at the cell (`theta_s`, `psi_e` in J/kg, `b`), so the potential computed downstream is the one the model's soil implies. `compute_water_potential()` gives it in J/kg; 1 J/kg is 0.001 MPa for water.
+
+```
+python -m terrasim2.f.export_layer_profiles data/dev_sites/tarrawarra/model_inputs <out folder> \
+    --cell 40,60 --cell 20,30 --root-depth 1.0 --root-scale 0.3
+```
+
+- The command runs the layered step ([Process steps](process-steps.md#layered-step-step_layered_bucket_model)) over the whole terrain, so the cells receive flow from upslope, and keeps the named cells (`compute_layer_profiles`).
+- The layers are SLGA's, cut at the root depth: 0–0.05, 0.05–0.15, 0.15–0.3, 0.3–0.6 and 0.6–1.0 m for a 1 m column. They are not resampled to another model's layers.
+- The folder holds `manifest.json` (period, layer bounds, cells, units, the run's settings) and `profiles.npz`. `load_layer_profiles` reads it with NumPy and the standard library; the format is versioned by `LayerProfiles.FORMAT_VERSION`, now 1.
+- Every layer starts at `--initial-fullness` of its plant store (default 0.5). There is no spin-up, so the first weeks carry that choice.
+- The command applies no vegetation: demand is the reference evapotranspiration at every cell.
+- The layered step is a first version and is too wet at depth at the sites it was scored on ([Calibration](calibration.md#layered-step)). On 7 December 2026 the command above took 3 seconds; at the first cell the 0.6–1.0 m layer ended the 432 days at 0.441 m³/m³, its saturated content being 0.442.
+
 ## Service runs
 
 `app/api/f/execute_run.py` loads the inputs at the request's root depth, sets the initial moisture to `initial_fullness × capacity`, builds the root-depth field and demand factor if requested, and calls `run_model` into `{run folder}/store.zarr`, logging to `worker.log`. `launch_run` starts it as a subprocess. `python -m app.api.f.execute_run <folder>` runs it directly ([service.md](service.md)).
