@@ -45,7 +45,7 @@ The Tarrawarra row is asserted in `run_configuration`'s test. The Llara and SASM
 
 ## Results on 7 December 2026
 
-Full default grid, objective KGE, four periods. Run on Gadi from the working tree at commits `24d11de` (Tarrawarra) and `09a69d3` (the others; the calibration code is the same at both).
+Full default grid except at MRI, objective KGE, four periods. Run on Gadi from the working tree at commits `24d11de` (Tarrawarra) and `09a69d3` (the others; the calibration code is the same at both).
 
 | Site | Observations | In sample: KGE, NSE, bias | Held out: KGE, NSE, bias | Configurations chosen by the four periods |
 |---|---|---|---|---|
@@ -53,6 +53,7 @@ Full default grid, objective KGE, four periods. Run on Gadi from the working tre
 | Esdale | 560 | 0.722, 0.451, +0.025 | 0.717, 0.413, +0.025 | 4 different |
 | Llara | 27,448 | 0.303, 0.052, +0.018 | 0.299, 0.061, +0.016 | 3 different |
 | SASMAS Stanley | 2,766 | 0.418, −0.726, +0.056 | 0.414, −0.822, +0.059 | 3 different |
+| MRI (48 configurations) | 5,420 | 0.634, 0.319, −0.024 | 0.634, 0.319, −0.024 | 2 different |
 
 Chosen in sample:
 
@@ -60,8 +61,7 @@ Chosen in sample:
 - **Esdale:** lateral 1, aspect 2, percolation 0.5, cover 4, the setting recorded on the Evaluation page.
 - **Llara:** lateral 1, aspect 0, percolation 0, cover 8.
 - **SASMAS Stanley:** lateral 30, aspect 2, percolation 0.01, cover 6.
-
-MRI was run on a reduced grid; see the note under Limitations.
+- **MRI:** lateral 10, aspect 1, percolation 0, cover 0, on a reduced grid; see the note under Limitations.
 
 What the results say:
 
@@ -77,5 +77,5 @@ What the results say:
 - **Periods are few and unequal.** The periods hold equal numbers of survey dates, not of observations. At Tarrawarra and Esdale one period is a handful of surveys, and KGE or NSE within such a period is dominated by its mean.
 - **One objective.** A configuration is chosen by one score. Level, pattern and timing are reported, but not combined.
 - **Grid, not search.** The values are those tried by hand. There is no sensitivity or uncertainty analysis beyond the ranking in `report.json`.
-- **MRI.** One configuration takes about 5 minutes of processor time there, so the full grid was not run. A 4-configuration grid (aspect {0, 1} × percolation {0, 0.01}) gave the same scores in sample and held out (KGE 0.618).
+- **MRI.** One configuration takes about 6 minutes of processor time there, so the full grid was not run. The grid was lateral {1, 10} × aspect {0, 1} × percolation {0, 0.01, 0.05, 0.2} × cover {0, 1, 4}, 48 configurations, 21 minutes on 16 cores. Three of the four periods chose the in-sample configuration and the fourth differed only in aspect, which scores the same here, so the held-out scores equal the in-sample ones. The recorded setting (lateral 1) gives KGE 0.618; lateral 10 gives 0.634.
 - **Depth matching is unchanged.** The model compared here holds one store over the root depth, so the targets select or average layers as the Evaluation page describes.
