@@ -133,7 +133,7 @@ Results on 7 December 2026, the grids above scored again (KGE, four periods). Ea
 
 How to read it:
 
-- **The level is the larger part of the error.** A sensor's offset is 0.08 to 0.11 m³/m³ in size on average, and reaches −0.33 at MRI and +0.41 at Llara. That is as large as the seasonal range of the content itself. The model's absolute content at a point is not reliable at these sites.
+- **The level is the larger part of the error.** A sensor's offset is 0.08 to 0.11 m³/m³ in size on average, and reaches −0.33 at MRI and +0.41 at Llara. It is as large as, or larger than, the unbiased RMSE left after it (0.05 to 0.12). The model's absolute content at a point is not reliable at these sites.
 - **Once the level is conceded, the remaining error holds up held out.** Unbiased RMSE held out is 0.05 to 0.12 m³/m³, and the offsets fitted on three periods carry to the fourth.
 - **KGE and NSE with offsets are not comparable with those without.** Pooled over sensors, they count the spread between sensors as explained, and the offsets explain it by construction. Unbiased RMSE and the per-station correlation are the fairer measures of the dynamics.
 - **The choice changes.** With offsets the layered step chooses percolation 0 at all three sites, and at MRI a root scale of 0.1 m, not 0.3.
