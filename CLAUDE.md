@@ -28,6 +28,13 @@ Process-based soil moisture modelling on terrain, with a React app for visualisi
 - `app/api` is the service the visualiser talks to. A `RunRequest` (site stub plus model and store settings, including the root depth) and the inputs' write time hash to a run id; the same request on the same inputs is the same run, and a complete store is served without rerunning. Runs execute as a separate process (`execute_run`) so the service stays responsive. Readers never go past `days_written`.
 - Routes: `GET /sites`, `POST /runs`, `GET /runs/{id}`, `GET /runs/{id}/terrain`, `GET /runs/{id}/moisture/{t}` (float32 bytes), `GET /runs/{id}/series`, `GET /runs/{id}/comparison` (scores against the site's observations, overall, per survey date and per station; 404 for a site without observations), `GET /runs/{id}/pairs` (every observation with the run's value at it, six float32 columns), `GET /soils/retention` (the book's retention curves per texture), `GET /soils/texture` (the USDA triangle on a grid, classified), `GET /soils/column` (one layered column's available water; query `textures`, `root_depth`, `model`). Start it with `python -m app.api.f.serve [port]` from the repo root in the `borevitz_lab` environment.
 
+## Calibration
+
+- `calibration/` chooses a site's settings from a grid and reports how the choice holds on observations it was not chosen on. `python -m calibration.f.calibrate_site <stub>` runs every configuration once (`evaluate_grid`, each a `run_configuration` keeping only the observed cells), stores what each says at every observation, then `cross_validate_grid` holds out each consecutive period of the record in turn. Results go to `$TERRASIM2_CALIBRATION/<stub>` or `.calibration/<stub>` (ignored by git); `--reuse` scores a stored grid again without running.
+- A configuration is a `RunRequest`, prepared exactly as the service prepares it, except the start state: every cell starts at the mean content observed on the first survey date (`compute_initial_moisture`), which is what `docs/evaluation.md` did. `run_configuration`'s test reproduces the recorded Tarrawarra row.
+- How each site is scored (root depth, which layers, averaged or not) is a `ScoringTarget` in `lookup_site_target`. The objective decides the choice: at Tarrawarra KGE prefers no aspect and NSE or the within-date correlation prefer aspect 2.
+- On Gadi a grid runs as a job: `python -m gadi.f.submit_command --name ts2-cal-<site> --ncpus 8 --mem 32 --hours 1 --set TERRASIM2_CALIBRATION=<folder> -- python -m calibration.f.calibrate_site <stub> --workers 8`.
+
 ## Gadi
 
 - `gadi/` runs the app on NCI Gadi. One PBS job on a compute node hosts the service and the viewer together; the laptop reaches the viewer through an ssh tunnel via a login node. `python -m gadi.f.start_app` on a login node submits the job (or reuses the live one named `ts2-app`) and prints the tunnel command; `python -m gadi.f.open_tunnel --user <nci user>` on the laptop finds the job and opens the tunnel.
@@ -87,6 +94,7 @@ TerraSim2/
 │       ├── step_routed_bucket_model.py # one day of buckets whose overflow cascades downhill within the day (cascade_downhill), recorded as SURFACE_FLOW; only outlets shed runoff
 │       ├── step_subsurface_bucket_model.py # buckets with a free store between field capacity and saturation that drains downslope by Darcy at the Campbell conductivity of its content and percolates down by percolation_fraction; rain infiltrates up to K_s g rain_hours; surface excess and subsurface flow cascade downhill (cascade_downhill); what a cell passes on over the surface is recorded as SURFACE_FLOW
 │       ├── run_model.py             # (step, ModelInputs, params, folder=None, store_params) -> RunResult; one SoilHydraulics and one TerrainDerivatives per run; in memory, or blocks into a zarr store with flux_names in its attrs
+│       ├── run_model_at_cells.py    # (step, ModelInputs, params, row, col) -> moisture (T, K) at chosen cells only; the same run as run_model, memory independent of the grid
 │       ├── create_run_store.py      # empty zarr group: moisture (T, rows, cols), fluxes (T, n, rows, cols), attrs dates/complete/flux_names/meta
 │       ├── write_run_block.py       # write n consecutive days into the store
 │       ├── load_run_result.py       # open a store read-only as a RunResult; refuses incomplete runs unless asked
@@ -205,6 +213,25 @@ TerraSim2/
 │       ├── download_files.py    # many files, WORKERS (12) connections at once since the server limits each to about 10 kB/s; failures reported, not fatal
 │       ├── download_documents.py # the archive's five reports and the tower's variable table -> {root}/documentation/
 │       └── download_archive.py  # `python -m oznet.f.download_archive [--root | $OZNET_DIR] [--stations core|tower|all]`: download the selection's missing files and the documents, write {root}/manifest.json listing every file the server has and whether it is held; safe to rerun
+├── calibration/           # choose a site's settings reproducibly and say how the choice holds on data it did not see; own k/, f/, tests.py; imports terrasim2 and app.api (RunRequest, prepare_inputs)
+│   ├── tests.py
+│   ├── k/
+│   │   ├── scoring_target.py    # frozen dataclass: stub, root_depth, the observation layers scored, average_layers (one mean per station-day, complete days only); to_dict, from_dict
+│   │   └── parameter_grid.py    # candidate values per RunRequest field; list_configurations() -> every combination as a dict
+│   └── f/
+│       ├── lookup_site_target.py       # stub -> ScoringTarget; SITE_TARGETS records how docs/evaluation.md scored the five sites
+│       ├── select_observations.py      # (SiteObservations, ScoringTarget) -> the observations scored, layers averaged per station-day when asked
+│       ├── compute_initial_moisture.py # (observations, SoilHydraulics) -> start state mm: every cell at the first survey date's mean content, between empty and saturated
+│       ├── run_configuration.py        # (RunRequest, observations, model_inputs folder) -> modelled content per observation, via run_model_at_cells
+│       ├── score_configuration.py      # (observations, modelled) -> score_pairs' scores plus within_date_r (pattern in space) and per_station_r (timing), means over groups with enough pairs
+│       ├── compute_objective_value.py  # (scores, objective) -> one number, larger better; OBJECTIVES; NaN ranks last
+│       ├── split_dates_into_folds.py   # (dates, n_folds) -> the consecutive period each observation falls in
+│       ├── cross_validate_grid.py      # (observations, modelled (C, N), n_folds, objective) -> the in-sample choice and scores beside the scores pooled from periods each held out of its own choice
+│       ├── read_git_commit.py          # folder -> the checkout's commit, "+changes" when tracked files differ
+│       ├── evaluate_grid.py            # (ScoringTarget, ParameterGrid, folder, step, workers) -> folder with observations/, modelled.npy (C, N) and grid.json; FORMAT_VERSION
+│       ├── read_grid_results.py        # folder -> record, target, configurations, observations, modelled
+│       ├── render_report.py            # report dict -> text: in-sample and held-out rows, the chosen settings, each period
+│       └── calibrate_site.py           # `python -m calibration.f.calibrate_site <stub> [--set name=v1,v2] [--objective kge] [--folds 4] [--workers N] [--reuse]`: evaluate_grid then cross_validate_grid; writes report.json and report.txt; DEFAULT_VALUES is the 504-configuration grid
 └── app/                   # the visualiser and the service it talks to
     ├── api/               # Python service: own k/, f/, tests.py (PASS/SKIP/FAIL, --watch); imports terrasim2
     │   ├── k/run_request.py        # pydantic RunRequest: stub, step (bucket | routed | subsurface), stress_exponent, initial_fullness, root_depth, percolation_fraction, rain_hours, lateral_multiplier, aspect_strength, cover_strength, tree_root_depth (optional), write_every_days, chunk_days, record_fluxes
@@ -212,7 +239,9 @@ TerraSim2/
     │       ├── compute_run_id.py   # (RunRequest, inputs key) -> "{stub}-{12 hex}"; same request on the same inputs, same id
     │       ├── read_inputs_key.py  # model_inputs folder -> "v{version}@{written_at}", so a store from older inputs is never served
     │       ├── find_inputs.py      # stub -> model_inputs folder, searching roots in order (data/dev_sites by default)
-    │       ├── execute_run.py      # the worker: inputs + request -> run_model with the requested step into a store, inputs prepared at the request's root depth (capacity and hydraulics alike); also `python -m app.api.f.execute_run`
+    │       ├── prepare_inputs.py   # (RunRequest, model_inputs folder) -> ModelInputs ready to run: the request's root depth (or field), demand factor and start fullness
+    │       ├── build_step_params.py # RunRequest -> the parameter object its step takes
+    │       ├── execute_run.py      # the worker: prepare_inputs + build_step_params -> run_model with the requested step into a store; STEPS maps a step name to its function and flux enum; also `python -m app.api.f.execute_run`
     │       ├── launch_run.py       # start execute_run as a subprocess; writes request.json and worker.log beside the store
     │       ├── read_run_status.py  # store -> missing | running | complete, days_written, shape, dates
     │       ├── read_moisture_day.py # store, t -> float32 bytes; refuses days not yet written
