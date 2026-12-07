@@ -190,7 +190,21 @@ TerraSim2/
 │       ├── parse_environment_spec.py # environment.yml text -> EnvironmentSpec, without a YAML library; refuses a pip block
 │       ├── read_conda_dirs.py   # conda executable -> the folders it keeps environments and packages in, which a build job must mount
 │       ├── render_environment_script.py # (PbsResources, AppEnvironment, EnvironmentSpec, lab checkouts) -> the build job: conda create, or install into an existing environment, libmamba and the spec's channels only, then the lab packages editable; READY at the end
-│       └── build_environment.py # `python -m gadi.f.build_environment` on a login node: submit that job on copyq (1 core, 16 GB) unless one is live; LAB_REPOS names the checkouts
+│       ├── build_environment.py # `python -m gadi.f.build_environment` on a login node: submit that job on copyq (1 core, 16 GB) unless one is live; LAB_REPOS names the checkouts
+│       ├── render_command_script.py # (PbsResources, AppEnvironment, command, variables) -> a job that activates conda, exports the variables and runs the command from the repo
+│       └── submit_command.py    # `python -m gadi.f.submit_command --name <job> --queue copyq --hours 10 --set NAME=VALUE -- <command>`: run any repo command as a job unless one of that name is live
+├── oznet/                 # the OzNet (Murrumbidgee soil moisture network) archive: list it, download it, resumably; own k/, f/, tests.py (SKIP when the server is unreachable); download needs the standard library only
+│   ├── tests.py
+│   ├── k/
+│   │   └── oznet_file.py        # frozen dataclass: site, station, year, period, url; is_core (the 38 stations with published coordinates), is_tower (the JAXA flux tower), select("core" | "tower" | "all"); get_local_path(root) mirrors the archive below webData
+│   └── f/
+│       ├── parse_manifest.py    # the server's jsonData.json -> list of OznetFile, the URL pulled from each entry's HTML anchor
+│       ├── fetch_url.py         # url -> bytes by urllib, the URL percent-encoded first (the tower's folders have spaces); HTTPError carries the status
+│       ├── fetch_manifest.py    # (stations selection) -> the files the server lists now
+│       ├── download_file.py     # (OznetFile, root) -> fetched or already held; written to .part then renamed, so a cut-off download never looks complete
+│       ├── download_files.py    # many files, WORKERS (12) connections at once since the server limits each to about 10 kB/s; failures reported, not fatal
+│       ├── download_documents.py # the archive's five reports and the tower's variable table -> {root}/documentation/
+│       └── download_archive.py  # `python -m oznet.f.download_archive [--root | $OZNET_DIR] [--stations core|tower|all]`: download the selection's missing files and the documents, write {root}/manifest.json listing every file the server has and whether it is held; safe to rerun
 └── app/                   # the visualiser and the service it talks to
     ├── api/               # Python service: own k/, f/, tests.py (PASS/SKIP/FAIL, --watch); imports terrasim2
     │   ├── k/run_request.py        # pydantic RunRequest: stub, step (bucket | routed | subsurface), stress_exponent, initial_fullness, root_depth, percolation_fraction, rain_hours, lateral_multiplier, aspect_strength, cover_strength, tree_root_depth (optional), write_every_days, chunk_days, record_fluxes

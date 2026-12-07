@@ -6,3 +6,4 @@ troi_ingest/.tests_cache.json
 app/api/.tests_cache.json
 .gadi/
 gadi/.tests_cache.json
+oznet/.tests_cache.json
