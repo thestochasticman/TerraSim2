@@ -27,6 +27,10 @@ def render_report(report: dict) -> str:
     ]
     for fold in report["folds"]:
         lines.append(f"  {fold['start']} to {fold['end']}  n {fold['n']:>6}  held-out {report['objective']} {_render_value(fold['held_out'][report['objective']])}  chosen without it: {_render_settings(fold['settings'])}")
+    if len(report.get("by_layer", [])) > 1:
+        lines += ["", "the in-sample choice by depth:"]
+        for layer in report["by_layer"]:
+            lines.append(_render_row(f"  {layer['depth_top']:.2f}-{layer['depth_bottom']:.2f} m", layer["scores"]))
     return "\n".join(lines)
 
 
@@ -63,4 +67,6 @@ def t():
     text = render_report(report)
     assert "tarrawarra: 2 configurations of the subsurface step" in text and "aspect_strength 2" in text
     assert "+0.730" in text and "+0.610" in text and "–" in text and text.count("1995-09-25 to 1996-02-23") == 2
-    assert not text.endswith("\n")
+    assert not text.endswith("\n") and "by depth" not in text
+    deep = render_report({**report, "by_layer": [{"depth_top": 0.0, "depth_bottom": 0.3, "scores": scores}, {"depth_top": 0.3, "depth_bottom": 0.6, "scores": scores}]})
+    assert "the in-sample choice by depth:" in deep and "0.30-0.60 m" in deep

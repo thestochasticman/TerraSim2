@@ -10,6 +10,7 @@ from calibration.f.evaluate_grid import evaluate_grid
 from calibration.f.lookup_site_target import SITE_TARGETS, lookup_site_target
 from calibration.f.read_grid_results import read_grid_results
 from calibration.f.render_report import render_report
+from calibration.f.score_by_layer import score_by_layer
 from calibration.f.score_configuration import score_configuration
 from calibration.k.parameter_grid import ParameterGrid
 
@@ -41,6 +42,7 @@ def calibrate_site(
         python -m calibration.f.calibrate_site tarrawarra --workers 8
         python -m calibration.f.calibrate_site mri --set aspect_strength=0,1 --set percolation_fraction=0,0.01
         python -m calibration.f.calibrate_site tarrawarra --reuse --objective nse
+        python -m calibration.f.calibrate_site llara --step layered --set root_scale=0.1,0.3 --set percolation_fraction=0,0.05
 
     Results go to ``folder``: what ``evaluate_grid`` writes, plus
     ``report.json`` (this function's return value) and ``report.txt``
@@ -57,7 +59,9 @@ def calibrate_site(
     grid : ParameterGrid
         Ignored with ``reuse``.
     step : str
-        The process run, as ``RunRequest.step``. Ignored with ``reuse``.
+        The process run, as ``RunRequest.step``, or ``"layered"``, which
+        scores the site's target by depth (``lookup_site_target(stub,
+        layered=True)``). Ignored with ``reuse``.
     n_folds : int, dimensionless
         Consecutive periods of the record held out in turn.
     objective : str
@@ -74,13 +78,14 @@ def calibrate_site(
         ``n_observations``, ``objective``, ``n_folds``, ``commit``,
         ``inputs_key``; ``in_sample``, ``folds``, ``held_out`` and
         ``n_distinct_chosen`` as ``cross_validate_grid`` gives them, each
-        chosen configuration also spelled out under ``settings``; and
-        ``ranking``, the ten best configurations in sample with their
-        settings and scores. NaN scores are None, so the dict is valid JSON.
+        chosen configuration also spelled out under ``settings``;
+        ``by_layer``, the in-sample choice's scores at each observed depth
+        interval (``score_by_layer``); and ``ranking``, the ten best
+        configurations in sample with their settings and scores. NaN scores are None, so the dict is valid JSON.
     """
     folder = Path(folder)
     if not reuse:
-        evaluate_grid(lookup_site_target(stub), grid, folder, step=step, workers=workers)
+        evaluate_grid(lookup_site_target(stub, layered=step == "layered"), grid, folder, step=step, workers=workers)
     results = read_grid_results(folder)
     if results["target"].stub != stub:
         raise ValueError(f"{folder} holds results for {results['target'].stub}, not {stub}")
@@ -100,6 +105,7 @@ def calibrate_site(
         "commit": results["record"]["commit"],
         "inputs_key": results["record"]["inputs_key"],
         **validation,
+        "by_layer": score_by_layer(observations, modelled[validation["in_sample"]["configuration"]]),
         "ranking": [{"configuration": c, "settings": configurations[c], "scores": scored[c]} for c in order[:10]],
     }
     report = _replace_nan(report)
@@ -144,6 +150,7 @@ def t():
     assert abs(report["in_sample"]["scores"]["within_date_r"] - 0.42) < 6e-3, "the recorded within-date r"
     assert len(report["folds"]) == 3 and sum(fold["n"] for fold in report["folds"]) == 8644 and report["held_out"]["n"] == 8644
     assert report["ranking"][0]["settings"] == report["in_sample"]["settings"] and len(report["ranking"]) == 2
+    assert len(report["by_layer"]) == 1 and report["by_layer"][0]["depth_bottom"] == 0.3 and report["by_layer"][0]["scores"]["n"] == 8644
     assert json.loads((folder / "report.json").read_text()) == report
     assert (folder / "report.txt").read_text().startswith("tarrawarra: 2 configurations")
     stamp = (folder / "modelled.npy").stat().st_mtime_ns
@@ -167,13 +174,13 @@ if __name__ == "__main__":
     parser.add_argument("stub", choices=sorted(SITE_TARGETS))
     parser.add_argument("--out", type=Path, default=None, help="results folder; $TERRASIM2_CALIBRATION/<stub> or .calibration/<stub> in the repo by default")
     parser.add_argument("--set", action="append", default=[], metavar="NAME=V1,V2", help="values for one setting, replacing the default grid; repeat per setting")
-    parser.add_argument("--step", default="subsurface", choices=("bucket", "routed", "subsurface"))
+    parser.add_argument("--step", default="subsurface", choices=("bucket", "routed", "subsurface", "layered"), help="layered scores the site's target by depth")
     parser.add_argument("--folds", type=int, default=4, help="consecutive periods held out in turn")
     parser.add_argument("--objective", default="kge", choices=OBJECTIVES)
     parser.add_argument("--workers", type=int, default=1, help="configurations run at once")
     parser.add_argument("--reuse", action="store_true", help="score the grid already in the folder without running")
     args = parser.parse_args()
-    out = args.out or Path(os.environ.get("TERRASIM2_CALIBRATION", REPO / ".calibration")) / args.stub
+    out = args.out or Path(os.environ.get("TERRASIM2_CALIBRATION", REPO / ".calibration")) / (f"{args.stub}_layered" if args.step == "layered" else args.stub)
     chosen_grid = ParameterGrid(_parse_values(args.set) if args.set else DEFAULT_VALUES)
     print(render_report(calibrate_site(args.stub, out, chosen_grid, args.step, args.folds, args.objective, args.workers, args.reuse)))
     print(f"\nresults in {out}")

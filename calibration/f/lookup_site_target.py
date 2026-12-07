@@ -11,8 +11,15 @@ SITE_TARGETS = {
     "sasmas_stanley": ScoringTarget("sasmas_stanley", 0.3, ((0.0, 0.3),)),
 }
 
+# How a site is scored by depth, for the layered step: every probe interval within a 1 m root zone, each on its own.
+LAYERED_SITE_TARGETS = {
+    "mri": ScoringTarget("mri", 1.0, ((0.05, 0.15), (0.25, 0.35), (0.45, 0.55), (0.75, 0.85))),
+    "llara": ScoringTarget("llara", 1.0, tuple((round(0.05 + 0.1 * i, 2), round(0.15 + 0.1 * i, 2)) for i in range(9))),
+    "sasmas_stanley": ScoringTarget("sasmas_stanley", 1.0, ((0.0, 0.3), (0.0, 0.6), (0.0, 0.9))),
+}
 
-def lookup_site_target(stub: str) -> ScoringTarget:
+
+def lookup_site_target(stub: str, layered: bool = False) -> ScoringTarget:
     """How a validation site's runs are scored: its root depth and the observations compared.
 
     - Tarrawarra: 0.3 m roots against the 0–0.3 m TDR surveys.
@@ -22,18 +29,30 @@ def lookup_site_target(stub: str) -> ScoringTarget:
       0.15–0.25 and 0.25–0.35 m probes per station-day.
     - SASMAS Stanley: 0.3 m roots against the 0–0.3 m probes.
 
+    For the layered step, which reads each observation over its own
+    depth, the sites with probes at several depths have a second target
+    with 1 m of roots (``LAYERED_SITE_TARGETS``):
+
+    - MRI: the probes centred at 0.1, 0.3, 0.5 and 0.8 m, which most
+      profiles have.
+    - Llara: the nine probes from 0.05–0.15 to 0.85–0.95 m.
+    - SASMAS Stanley: the 0–0.3, 0–0.6 and 0–0.9 m probes.
+
     Parameters
     ----------
     stub : str
         A site with observations.
+    layered : bool
+        The target by depth, for the layered step.
 
     Returns
     -------
     ScoringTarget
     """
-    if stub not in SITE_TARGETS:
-        raise KeyError(f"no scoring target for {stub!r}; known: {sorted(SITE_TARGETS)}")
-    return SITE_TARGETS[stub]
+    targets = LAYERED_SITE_TARGETS if layered else SITE_TARGETS
+    if stub not in targets:
+        raise KeyError(f"no {'layered ' if layered else ''}scoring target for {stub!r}; known: {sorted(targets)}")
+    return targets[stub]
 
 
 def t():
@@ -51,6 +70,19 @@ def t():
             assert selected.n_points == recorded[stub], f"{stub}: {selected.n_points} selected, {recorded[stub]} recorded"
     mri = select_observations(load_site_observations(find_observations("mri")), SITE_TARGETS["mri"])
     assert len(set(mri.station.tolist())) == 4, "4 of 18 profiles have all three layers"
+    for stub, target in LAYERED_SITE_TARGETS.items():
+        assert lookup_site_target(stub, layered=True) is target and not target.average_layers
+        selected = select_observations(load_site_observations(find_observations(stub)), target)
+        present = {(round(a, 3), round(b, 3)) for a, b in zip(selected.depth_top.tolist(), selected.depth_bottom.tolist())}
+        assert present == {(round(a, 3), round(b, 3)) for a, b in target.layers}, f"{stub}: every layer named has observations"
+        assert target.layers[-1][1] <= target.root_depth
+    assert len(set(select_observations(load_site_observations(find_observations("mri")), LAYERED_SITE_TARGETS["mri"]).station.tolist())) == 18
+    try:
+        lookup_site_target("tarrawarra", layered=True)
+    except KeyError as err:
+        assert "layered" in str(err)
+    else:
+        raise AssertionError("expected KeyError for a site without a layered target")
     try:
         lookup_site_target("nerrigundah")
     except KeyError as err:

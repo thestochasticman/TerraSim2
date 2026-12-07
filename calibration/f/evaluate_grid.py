@@ -12,6 +12,7 @@ from app.api.f.read_inputs_key import read_inputs_key
 from app.api.k.run_request import RunRequest
 from calibration.f.read_git_commit import read_git_commit
 from calibration.f.run_configuration import run_configuration
+from calibration.f.run_layered_configuration import run_layered_configuration
 from calibration.f.select_observations import select_observations
 from calibration.k.parameter_grid import ParameterGrid
 from calibration.k.scoring_target import ScoringTarget
@@ -34,7 +35,8 @@ def evaluate_grid(
     """Run every configuration of a grid at a site and keep what each says at the observations.
 
     Each configuration is one ``run_configuration`` at the target's root
-    depth. What is kept is enough to score, choose and hold out later
+    depth, or with ``step="layered"`` one ``run_layered_configuration``,
+    which reads every observation over its own depth interval. What is kept is enough to score, choose and hold out later
     without running anything again, and to say exactly what was run:
 
     - ``observations/``: the observations scored, as ``write_site_observations`` writes them;
@@ -51,7 +53,8 @@ def evaluate_grid(
     folder : Path
         Where the results go. Created; existing results there are replaced.
     step : str
-        The process every configuration runs, as ``RunRequest.step``.
+        The process every configuration runs: as ``RunRequest.step``, or
+        ``"layered"`` for the layered bucket step.
     workers : int, dimensionless
         Configurations run at once, each in its own process.
     inputs_folder, observations_folder : Path, optional
@@ -69,14 +72,20 @@ def evaluate_grid(
     observations_folder = Path(observations_folder) if observations_folder is not None else find_observations(target.stub)
     observations = select_observations(load_site_observations(observations_folder), target)
     configurations = grid.list_configurations()
-    requests = [RunRequest(**{"stub": target.stub, "step": step, **configuration, "root_depth": target.root_depth}) for configuration in configurations]
-    jobs = [(request, observations, inputs_folder) for request in requests]
+    jobs = []
+    for configuration in configurations:
+        request_settings, layered_settings = ParameterGrid.split_configuration(configuration)
+        if layered_settings and step != "layered":
+            raise ValueError(f"{sorted(layered_settings)} belong to the layered step, not {step!r}")
+        request = RunRequest(**{"stub": target.stub, "step": "subsurface" if step == "layered" else step, **request_settings, "root_depth": target.root_depth})
+        jobs.append((request, observations, inputs_folder, layered_settings) if step == "layered" else (request, observations, inputs_folder))
+    run = _run_layered_job if step == "layered" else run_configuration
     started = time.monotonic()
     if workers == 1:
-        rows = [run_configuration(*job) for job in jobs]
+        rows = [run(*job) for job in jobs]
     else:
         with multiprocessing.get_context("spawn").Pool(workers) as pool:
-            rows = pool.starmap(run_configuration, jobs, chunksize=1)
+            rows = pool.starmap(run, jobs, chunksize=1)
     seconds = time.monotonic() - started
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -96,6 +105,11 @@ def evaluate_grid(
     }
     (folder / "grid.json").write_text(json.dumps(record, indent=2) + "\n")
     return folder
+
+
+def _run_layered_job(request: RunRequest, observations, inputs_folder: Path, layered_settings: dict) -> np.ndarray:
+    """One layered configuration, its own settings passed by name."""
+    return run_layered_configuration(request, observations, inputs_folder, **layered_settings)
 
 
 def t():
@@ -121,6 +135,18 @@ def t():
     scores = score_pairs(observations.vwc, modelled[1])
     assert abs(scores["nse"] - 0.588) < 6e-4 and abs(scores["kge"] - 0.732) < 6e-4
     assert score_pairs(observations.vwc, modelled[0])["nse"] != scores["nse"], "aspect changes the run"
+    shallow = ScoringTarget("tarrawarra", 0.05, ((0.0, 0.3),))
+    layered = evaluate_grid(shallow, ParameterGrid({"percolation_fraction": [0.01], "root_scale": [0.1, 0.3]}), Path(tempfile.mkdtemp()) / "layered", step="layered")
+    single = evaluate_grid(shallow, ParameterGrid({"percolation_fraction": [0.01]}), Path(tempfile.mkdtemp()) / "single")
+    rows = np.load(layered / "modelled.npy")
+    assert json.loads((layered / "grid.json").read_text())["step"] == "layered" and rows.shape[0] == 2
+    assert np.allclose(rows[0], np.load(single / "modelled.npy")[0], atol=1e-9) and np.allclose(rows[0], rows[1]), "0.05 m is one layer, so the layered step is the subsurface step and the root scale does nothing"
+    try:
+        evaluate_grid(target, ParameterGrid({"root_scale": [0.1]}), one)
+    except ValueError as err:
+        assert "layered" in str(err)
+    else:
+        raise AssertionError("expected ValueError for a layered setting on another step")
     try:
         evaluate_grid(target, grid, one, workers=0)
     except ValueError as err:
