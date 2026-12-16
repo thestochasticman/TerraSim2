@@ -63,7 +63,19 @@ python -m oznet.f.prepare_daily_series [--root <folder> | $OZNET_DIR] [stations]
 - `load_station_series` reads a station's folder back with NumPy and the standard library only.
 - On 7 December 2026 all 38 stations were prepared on Gadi in about four minutes, 4.1 MB in `{root}/daily`. Every station has 0–0.3, 0.3–0.6 and 0.6–0.9 m, and most a surface probe as well (0–0.05, 0–0.07 or 0–0.08 m); the Adelong, Kyeamba and Murrumbidgee stations and Y3 also have suction. Two workbooks could not be opened and were skipped: `murrumbidgee/m3/m3_03_wi_sm.xls` and `yanco/y10/y10_19_sp_sm.xls`.
 - On the OzNet site the descriptions of M5 and M7 read as if exchanged. `stations.json` holds them as published.
-- Not done: the stations are not model sites. That needs inputs prepared around each station (`troi_ingest`) and the series turned into `SiteObservations`.
+Each station is a model site of its own, since the stations are kilometres apart and the model runs on 10 m cells:
+
+```
+python -m oznet.f.write_site_table [--root <folder> | $OZNET_DIR]              # data/oznet_sites.csv, one row per station
+python -m troi_ingest.f.ingest_sites --table data/oznet_sites.csv [stubs]      # {troi out_dir}/oznet_<code>/model_inputs
+python -m troi_ingest.f.ingest_oznet_site_observations [stubs]                 # {troi out_dir}/oznet_<code>/observations
+python -m calibration.f.calibrate_site oznet_y2 --step layered --sites-root <troi out_dir> ...
+```
+
+- A site is a window of 0.005 degrees about the station (about 1.1 km by 0.9 km), from the first to the last day with a calibrated soil moisture reading. The table has `data/dense_sites.csv`'s columns and is committed; the inputs and observations are not.
+- The observations are one per calibrated sensor and day, the percent as a fraction over the sensor's depth interval, at the cell in the window's middle.
+- The ingest needs the SILO email and the TERN key in `~/.config/Troi.json` (`email`, `tern_api_key`).
+- `lookup_site_target` scores an OzNet station on its 0–0.3 m probe for the one-store steps, and for the layered step on its surface probe and the 0–0.3, 0.3–0.6 and 0.6–0.9 m probes, over a 1 m column.
 
 ## Tests
 

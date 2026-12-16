@@ -18,6 +18,12 @@ LAYERED_SITE_TARGETS = {
     "sasmas_stanley": ScoringTarget("sasmas_stanley", 1.0, ((0.0, 0.3), (0.0, 0.6), (0.0, 0.9))),
 }
 
+# An OzNet station (stub "oznet_<code>") is one profile: the 0-0.3 m probe for the one-store steps, and for the layered
+# step the three 0.3 m probes to 0.9 m with whichever surface probe the station has.
+OZNET_PREFIX = "oznet_"
+OZNET_LAYERS = ((0.0, 0.3),)
+OZNET_LAYERED_LAYERS = ((0.0, 0.05), (0.0, 0.07), (0.0, 0.08), (0.0, 0.3), (0.3, 0.6), (0.6, 0.9))
+
 
 def lookup_site_target(stub: str, layered: bool = False) -> ScoringTarget:
     """How a validation site's runs are scored: its root depth and the observations compared.
@@ -49,13 +55,15 @@ def lookup_site_target(stub: str, layered: bool = False) -> ScoringTarget:
     -------
     ScoringTarget
     """
+    if stub.startswith(OZNET_PREFIX) and len(stub) > len(OZNET_PREFIX):
+        return ScoringTarget(stub, 1.0, OZNET_LAYERED_LAYERS) if layered else ScoringTarget(stub, 0.3, OZNET_LAYERS)
     targets = LAYERED_SITE_TARGETS if layered else SITE_TARGETS
     if stub not in targets:
         raise KeyError(f"no {'layered ' if layered else ''}scoring target for {stub!r}; known: {sorted(targets)}")
     return targets[stub]
 
 
-def t():
+def t1():
     """Every target selects the number of observations docs/evaluation.md records for it, and an unknown site is refused."""
     from app.api.f.find_observations import find_observations
     from calibration.f.select_observations import select_observations
@@ -89,3 +97,22 @@ def t():
         assert "nerrigundah" in str(err)
     else:
         raise AssertionError("expected KeyError for a site without observations")
+
+
+def t2():
+    """Any OzNet station has both targets, made from its stub."""
+    one = lookup_site_target("oznet_y2")
+    assert (one.stub, one.root_depth, one.layers) == ("oznet_y2", 0.3, ((0.0, 0.3),))
+    layered = lookup_site_target("oznet_k10", layered=True)
+    assert layered.root_depth == 1.0 and (0.6, 0.9) in layered.layers and (0.0, 0.05) in layered.layers and not layered.average_layers
+    try:
+        lookup_site_target("oznet_")
+    except KeyError:
+        pass
+    else:
+        raise AssertionError("expected KeyError for a stub with no station")
+
+
+def t():
+    t1()
+    t2()

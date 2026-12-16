@@ -36,6 +36,7 @@ def calibrate_site(
     workers: int = 1,
     reuse: bool = False,
     fit_offsets: bool = False,
+    sites_root: Path | None = None,
 ) -> dict:
     """Calibrate one site: run a grid, choose a configuration, and say how well the choice holds on data it did not see.
 
@@ -78,6 +79,11 @@ def calibrate_site(
         (``cross_validate_grid``); the ranking is then of adjusted
         scores. ``by_layer`` stays unadjusted, so the level error at
         each depth is still reported.
+    sites_root : Path, optional
+        Where the site's ``<stub>/model_inputs`` and
+        ``<stub>/observations`` are, for sites not committed under
+        ``data/dev_sites`` (the OzNet stations: the troi output folder).
+        Ignored with ``reuse``.
 
     Returns
     -------
@@ -93,7 +99,8 @@ def calibrate_site(
     """
     folder = Path(folder)
     if not reuse:
-        evaluate_grid(lookup_site_target(stub, layered=step == "layered"), grid, folder, step=step, workers=workers)
+        located = {} if sites_root is None else {"inputs_folder": Path(sites_root) / stub / "model_inputs", "observations_folder": Path(sites_root) / stub / "observations"}
+        evaluate_grid(lookup_site_target(stub, layered=step == "layered"), grid, folder, step=step, workers=workers, **located)
     results = read_grid_results(folder)
     if results["target"].stub != stub:
         raise ValueError(f"{folder} holds results for {results['target'].stub}, not {stub}")
@@ -183,7 +190,7 @@ def t():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Calibrate one site over a grid of settings, with part of the record held out.")
-    parser.add_argument("stub", choices=sorted(SITE_TARGETS))
+    parser.add_argument("stub", help=f"one of {sorted(SITE_TARGETS)}, or oznet_<station>")
     parser.add_argument("--out", type=Path, default=None, help="results folder; $TERRASIM2_CALIBRATION/<stub> or .calibration/<stub> in the repo by default")
     parser.add_argument("--set", action="append", default=[], metavar="NAME=V1,V2", help="values for one setting, replacing the default grid; repeat per setting")
     parser.add_argument("--step", default="subsurface", choices=("bucket", "routed", "subsurface", "layered"), help="layered scores the site's target by depth")
@@ -192,8 +199,9 @@ if __name__ == "__main__":
     parser.add_argument("--workers", type=int, default=1, help="configurations run at once")
     parser.add_argument("--reuse", action="store_true", help="score the grid already in the folder without running")
     parser.add_argument("--fit-offsets", action="store_true", help="fit one offset per sensor on the observations each choice is made on; by-depth scores stay unadjusted")
+    parser.add_argument("--sites-root", type=Path, default=None, help="folder holding <stub>/model_inputs and <stub>/observations, for sites outside data/dev_sites")
     args = parser.parse_args()
     out = args.out or Path(os.environ.get("TERRASIM2_CALIBRATION", REPO / ".calibration")) / (f"{args.stub}_layered" if args.step == "layered" else args.stub)
     chosen_grid = ParameterGrid(_parse_values(args.set) if args.set else DEFAULT_VALUES)
-    print(render_report(calibrate_site(args.stub, out, chosen_grid, args.step, args.folds, args.objective, args.workers, args.reuse, args.fit_offsets)))
+    print(render_report(calibrate_site(args.stub, out, chosen_grid, args.step, args.folds, args.objective, args.workers, args.reuse, args.fit_offsets, args.sites_root)))
     print(f"\nresults in {out}")

@@ -19,6 +19,7 @@ Process-based soil moisture modelling on terrain, with a React app for visualisi
 - `troi_ingest.ingest_to_disk(troi)` writes to `{troi.out_dir}/model_inputs` and skips the work when a manifest with the same version, stub, bbox and dates is already there.
 - `data/dev_sites/{stub}/model_inputs/` holds committed, prepared inputs: `example` (the lab example region, January 2024) and the six validation sites from `data/dense_sites.csv`, produced by `python -m troi_ingest.f.ingest_sites` and copied in. `terrasim2` tests that need real inputs load these; nothing in `terrasim2` ever calls `troi_ingest` or needs a store. Regenerate and re-copy when the format version or the site table changes.
 - Observations are held the same way. `troi_ingest.f.ingest_observations` reads the lab's compiled file (`~/Downloads/Dense_sites/all_sites_observations.parquet`, see `data/dense_sites.md`), locates each point on the site's window and averages a station's readings per day and depth interval; `python -m troi_ingest.f.ingest_site_observations` writes every site with observations to `{out_dir}/{stub}/observations`, copied into `data/dev_sites/{stub}/observations/` (`manifest.json` and `observations.npz`, versioned by `SiteObservations.FORMAT_VERSION`). A `SiteObservations` is cells, dates, stations, a depth interval and a volumetric content per point; `pair_run_with_observations` reads a run at each one through `compute_water_content` (`theta_wp + moisture / root depth`), and `score_pairs` gives n, bias, rmse, ubrmse, r, NSE and KGE, the scores TerraSim v1 used. Nerrigundah has no observations in the compiled file.
+- The OzNet stations are sites too, one per station, but not committed. `python -m oznet.f.write_site_table` writes `data/oznet_sites.csv` (stub `oznet_<code>`, a window of 0.005 degrees about the station, the span of its record); `python -m troi_ingest.f.ingest_sites --table data/oznet_sites.csv` and `python -m troi_ingest.f.ingest_oznet_site_observations` put each site's `model_inputs` and `observations` under `{troi out_dir}/{stub}/`, and `calibrate_site oznet_<code> --sites-root {troi out_dir}` reads them there. `troi_ingest` imports `oznet` for this; `oznet` still imports nothing of ours.
 - Vegetation is held the same way again: `troi_ingest.f.ingest_vegetation` reads a year of Sentinel-2 NDVI from the lab's cube (`choose_reference_period`: the site's own last year when the archive has it, else 2023), takes each cell's 10th, 50th and 90th percentiles, and `classify_vegetation` calls a cell a tree where the low stays at or above `tree_low_min` and the swing is at most `tree_amplitude_max`; `python -m troi_ingest.f.ingest_site_vegetation` writes `data/dev_sites/{stub}/vegetation/` (`manifest.json`, `vegetation.npz`, versioned by `VegetationMap.FORMAT_VERSION`). A root depth may be a field: `SoilLayers.compute_hydraulics`, `SoilHydraulics`, `ModelInputs` and `load_model_inputs` take one value or a (rows, cols) array, and a `RunRequest` with `tree_root_depth` makes tree cells that deep and the rest `root_depth` (`compute_root_depth_field`). `write_model_inputs` refuses a field: inputs on disk carry the producer's one depth. Likewise `ModelInputs.demand_factor`, a positive (rows, cols) field the reference evapotranspiration is multiplied by before every step: set at run time by `compute_demand_factor` from the map's crop coefficient (`compute_crop_coefficient` on the NDVI low) divided by the grid's mean coefficient, to the request's `cover_strength`, never written; the division keeps the site's mean demand at the reference so only the pattern moves. Esdale's campaign said persistent cover dries the ground independently of aspect (partial r −0.56); Tarrawarra's pasture carries no cover signal beyond aspect, so the strength is a site setting (Esdale 4, Tarrawarra 0).
 - Field capacity and wilting point are read off the Campbell curve at `SoilConventions`: −10 and −500 J/kg, not the book's −33 and −1500. At 205 surveyed APSoil profiles the book's convention put the SLGA-derived field capacity 0.09–0.10 m³/m³ below the measured drained upper limit at every depth and texture class; −10 J/kg reproduces it, and −500 corrects the estimated curve's too-steep dry end against the measured lower limit (write-up as a comment on PR #25; data and scripts under `~/Documents/Troi-Outputs/calibration/apsoil/`). The manifest's `soil.conventions` records what the stored fraction was read between, and `SoilLayers` reads its hydraulics at the same suctions. The book's soils page keeps the book's values; the soil column page uses the model's.
 
@@ -145,6 +146,7 @@ TerraSim2/
 ├── data/
 │   ├── dense_sites.csv    # one row per validation site: stub, bbox (WSEN), start, end; source of truth for site Trois
 │   ├── dense_sites.md     # the same table with caveats and provenance
+│   ├── oznet_sites.csv    # one row per OzNet station, the same columns; written by oznet.f.write_site_table; its inputs and observations are not committed
 │   └── dev_sites/         # committed prepared inputs and observations, ~17 MB in all
 │       ├── example/model_inputs/        # lab example region, January 2024
 │       ├── esdale/model_inputs/         # one folder per site in data/dense_sites.csv ...
@@ -172,8 +174,8 @@ TerraSim2/
 │       ├── ingest.py            # Troi -> ModelInputs in memory with soil layers; capacity at ROOT_DEPTH (0.3 m); provenance in meta
 │       ├── ingest_to_disk.py    # Troi -> folder via write_model_inputs; skips when the manifest is current
 │       ├── read_dense_sites.py  # data/dense_sites.csv -> list of site dicts (stub, bbox, start, end)
-│       ├── make_site_troi.py    # stub -> Troi from the site table, under a given Config
-│       ├── ingest_sites.py      # stubs -> {stub: folder}; `python -m troi_ingest.f.ingest_sites [stubs]` runs every site
+│       ├── make_site_troi.py    # stub -> Troi from the site table, under a given Config; another table with the same columns on request
+│       ├── ingest_sites.py      # stubs -> {stub: folder}; `python -m troi_ingest.f.ingest_sites [stubs]` runs every site; `--table data/oznet_sites.csv` for another table's sites
 │       ├── locate_points_on_window.py   # (lon, lat, bbox) -> (row, col, inside) on the bbox's Sentinel-2 window
 │       ├── read_dense_observations.py   # (parquet sites, path) -> DataFrame of the compiled observation file's rows
 │       ├── ingest_observations.py       # stub -> SiteObservations on the site's window: points located, dropped outside and counted, a station's readings averaged per day and depth; SITE_SOURCES maps stubs to the file's sites
@@ -181,7 +183,9 @@ TerraSim2/
 │       ├── load_ndvi_features.py        # (Troi, grid, start, end) -> NDVI low (p10), median, high (p90) and n_clear per cell from the Sentinel-2 cube, NaN under min_clear looks
 │       ├── ingest_vegetation.py         # (stub, thresholds) -> VegetationMap: the reference period's features classified, provenance in meta
 │       ├── ingest_site_vegetation.py    # stubs -> {stub: folder}; `python -m troi_ingest.f.ingest_site_vegetation [stubs]`; checks the shape against the committed inputs
-│       └── ingest_site_observations.py  # stubs -> {stub: folder}; `python -m troi_ingest.f.ingest_site_observations [stubs]`; checks the shape against the committed inputs
+│       ├── ingest_site_observations.py  # stubs -> {stub: folder}; `python -m troi_ingest.f.ingest_site_observations [stubs]`; checks the shape against the committed inputs
+│       ├── ingest_oznet_observations.py # oznet_<code> -> SiteObservations: the station at its window's middle, one observation per calibrated soil moisture sensor and day, percent as a fraction
+│       └── ingest_oznet_site_observations.py # stubs -> {stub: folder}; `python -m troi_ingest.f.ingest_oznet_site_observations [stubs]` writes {out_dir}/{stub}/observations
 ├── gadi/                  # run the app on NCI Gadi through PBS and reach it over an ssh tunnel; own k/, f/, tests.py (PASS/SKIP/FAIL, SKIP without PBS); standard library only, imports nothing of ours
 │   ├── tests.py
 │   ├── k/
@@ -232,14 +236,15 @@ TerraSim2/
 │       ├── read_station_series.py # (root, code) -> StationSeries of soil moisture and suction from every workbook the station has; unreadable workbooks skipped, moisture outside 0-100 % dropped
 │       ├── write_station_series.py # StationSeries -> folder (manifest.json, series.npz)
 │       ├── load_station_series.py # folder -> StationSeries; refuses other FORMAT_VERSIONs
-│       └── prepare_daily_series.py # `python -m oznet.f.prepare_daily_series [--root | $OZNET_DIR] [stations]`: every station's workbooks -> {root}/daily/<code>/
+│       ├── prepare_daily_series.py # `python -m oznet.f.prepare_daily_series [--root | $OZNET_DIR] [stations]`: every station's workbooks -> {root}/daily/<code>/
+│       └── write_site_table.py  # `python -m oznet.f.write_site_table [--root | $OZNET_DIR]`: a model site per station (stub oznet_<code>, a window of 0.005 degrees about it, the span of its calibrated soil moisture) -> data/oznet_sites.csv, in dense_sites.csv's columns
 ├── calibration/           # choose a site's settings reproducibly and say how the choice holds on data it did not see; own k/, f/, tests.py; imports terrasim2 and app.api (RunRequest, prepare_inputs)
 │   ├── tests.py
 │   ├── k/
 │   │   ├── scoring_target.py    # frozen dataclass: stub, root_depth, the observation layers scored, average_layers (one mean per station-day, complete days only); to_dict, from_dict
 │   │   └── parameter_grid.py    # candidate values per RunRequest field; list_configurations() -> every combination as a dict; LAYERED_FIELDS (root_scale) may be gridded too, split_configuration separates them from the request's
 │   └── f/
-│       ├── lookup_site_target.py       # stub -> ScoringTarget; SITE_TARGETS records how docs/evaluation.md scored the five sites; with layered=True, LAYERED_SITE_TARGETS: a 1 m root zone and every probe depth in it, each on its own (mri, llara, sasmas_stanley)
+│       ├── lookup_site_target.py       # stub -> ScoringTarget; SITE_TARGETS records how docs/evaluation.md scored the five sites; with layered=True, LAYERED_SITE_TARGETS: a 1 m root zone and every probe depth in it, each on its own (mri, llara, sasmas_stanley); any oznet_<code> has both: 0-0.3 m for one store, the probes to 0.9 m for the layered step
 │       ├── select_observations.py      # (SiteObservations, ScoringTarget) -> the observations scored, layers averaged per station-day when asked
 │       ├── compute_initial_moisture.py # (observations, SoilHydraulics) -> start state mm: every cell at the first survey date's mean content, between empty and saturated
 │       ├── run_configuration.py        # (RunRequest, observations, model_inputs folder) -> modelled content per observation, via run_model_at_cells
@@ -254,7 +259,7 @@ TerraSim2/
 │       ├── evaluate_grid.py            # (ScoringTarget, ParameterGrid, folder, step, workers) -> folder with observations/, modelled.npy (C, N) and grid.json; FORMAT_VERSION; step "layered" runs run_layered_configuration
 │       ├── read_grid_results.py        # folder -> record, target, configurations, observations, modelled
 │       ├── render_report.py            # report dict -> text: in-sample and held-out rows, the chosen settings, each period
-│       └── calibrate_site.py           # `python -m calibration.f.calibrate_site <stub> [--set name=v1,v2] [--objective kge] [--folds 4] [--workers N] [--reuse]`: evaluate_grid then cross_validate_grid; writes report.json and report.txt; DEFAULT_VALUES is the 504-configuration grid; `--step layered` uses the layered target, writes to <stub>_layered and reports by depth; `--fit-offsets` chooses and scores with sensor offsets and keeps the unadjusted scores beside them
+│       └── calibrate_site.py           # `python -m calibration.f.calibrate_site <stub> [--set name=v1,v2] [--objective kge] [--folds 4] [--workers N] [--reuse]`: evaluate_grid then cross_validate_grid; writes report.json and report.txt; DEFAULT_VALUES is the 504-configuration grid; `--step layered` uses the layered target, writes to <stub>_layered and reports by depth; `--fit-offsets` chooses and scores with sensor offsets and keeps the unadjusted scores beside them; `--sites-root <folder>` reads <stub>/model_inputs and <stub>/observations from there
 └── app/                   # the visualiser and the service it talks to
     ├── api/               # Python service: own k/, f/, tests.py (PASS/SKIP/FAIL, --watch); imports terrasim2
     │   ├── k/run_request.py        # pydantic RunRequest: stub, step (bucket | routed | subsurface), stress_exponent, initial_fullness, root_depth, percolation_fraction, rain_hours, lateral_multiplier, aspect_strength, cover_strength, tree_root_depth (optional), write_every_days, chunk_days, record_fluxes
