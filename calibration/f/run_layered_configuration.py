@@ -12,7 +12,7 @@ from terrasim2.k.layered_bucket_params import LayeredBucketParams
 from terrasim2.k.site_observations import SiteObservations
 
 
-def run_layered_configuration(request: RunRequest, observations: SiteObservations, inputs_folder: Path, root_scale: float = math.inf) -> np.ndarray:
+def run_layered_configuration(request: RunRequest, observations: SiteObservations, inputs_folder: Path, root_scale: float = math.inf, evaporation_depth: float = 0.0) -> np.ndarray:
     """Run one configuration of the layered step at a site and read it at every observation, over the observation's own depths.
 
     The counterpart of ``run_configuration`` for the layered step. The
@@ -34,6 +34,8 @@ def run_layered_configuration(request: RunRequest, observations: SiteObservation
         The site's prepared ``model_inputs`` folder, with soil layers.
     root_scale : float, m
         ``LayeredBucketParams.root_scale``.
+    evaporation_depth : float, m
+        ``LayeredBucketParams.evaporation_depth``.
 
     Returns
     -------
@@ -59,6 +61,7 @@ def run_layered_configuration(request: RunRequest, observations: SiteObservation
         lateral_multiplier=request.lateral_multiplier,
         aspect_strength=request.aspect_strength,
         root_scale=root_scale,
+        evaporation_depth=evaporation_depth,
     )
     n_cols = inputs.grid.shape[1]
     flat = np.unique(observations.row * n_cols + observations.col)
@@ -104,6 +107,8 @@ def t():
     assert np.isfinite(deep[[0, 1, 3]]).all() and np.isnan(deep[2]), "0.9 to 1.2 m lies below the roots"
     assert deep[0] != deep[1], "the surface and 0.3 to 0.6 m read different layers"
     assert deep[0] != deep[3], "and the surface changes over fifteen days"
+    drying = run_layered_configuration(RunRequest(stub="example", root_depth=0.9), obs, example, root_scale=0.2, evaporation_depth=0.1)
+    assert drying[0] < deep[0] and drying[3] < deep[3], "an evaporation depth dries the surface further"
     try:
         run_layered_configuration(RunRequest(stub="example", tree_root_depth=1.0), obs, example)
     except ValueError as err:

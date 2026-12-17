@@ -2,6 +2,7 @@ import numpy as np
 
 from terrasim2.f.cascade_downhill import cascade_downhill
 from terrasim2.f.compute_campbell_conductivity import compute_campbell_conductivity
+from terrasim2.f.compute_dry_capacity import compute_dry_capacity
 from terrasim2.f.compute_root_fractions import compute_root_fractions
 from terrasim2.k.layered_bucket_params import LayeredBucketParams
 from terrasim2.k.soil_column import SoilColumn
@@ -52,7 +53,12 @@ def step_layered_bucket_model(
        what the layer holds. The shares are the roots' by depth
        (``compute_root_fractions`` with ``root_scale``); the demand is
        ``pet`` times ``solar_ratio ** aspect_strength``. A dry layer's
-       share is not made up by the others.
+       share is not made up by the others. With an
+       ``evaporation_depth``, the layers within it hold a dry store below
+       wilting point as well (``compute_dry_capacity``), which the same
+       demand empties: there the fullness is of the dry and plant stores
+       together, so the layer goes on drying past wilting point towards
+       air-dry. Its water is then negative, down to minus the dry store.
 
     Per column, ``new - old == infiltration + inflow - subsurface lateral
     flow - percolation - evaporation``, summed over the layers; drainage
@@ -62,7 +68,9 @@ def step_layered_bucket_model(
     ----------
     moisture : ndarray (L, rows, cols), millimetres (mm)
         Water per layer at the start of the day, plant store plus free
-        store, in [0, the layer's total capacity]. Layer 0 at the surface.
+        store, in [0, the layer's total capacity], counted from wilting
+        point; down to minus the layer's dry store within
+        ``evaporation_depth``. Layer 0 at the surface.
     soil_column : SoilColumn
         L layers on the terrain.
     rain : ndarray (rows, cols), millimetres (mm)
@@ -132,14 +140,21 @@ def step_layered_bucket_model(
         total = total + inflow * share
 
     plant = np.minimum(total, capacity)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        fullness = np.where(capacity > 0, plant / capacity, 0.0)
+    if params.evaporation_depth > 0:
+        dry = np.nan_to_num(compute_dry_capacity(soil_column.theta_wp, soil_column.bounds, params.evaporation_depth))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            fullness = np.where(capacity + dry > 0, np.maximum(plant + dry, 0.0) / (capacity + dry), 0.0)
+        available = total + dry
+    else:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            fullness = np.where(capacity > 0, plant / capacity, 0.0)
+        available = total
     demand = pet if params.aspect_strength == 0 else pet * terrain_derivatives.solar_ratio**params.aspect_strength
     roots = compute_root_fractions(soil_column.bounds, params.root_scale)
     evaporation = np.empty_like(total)
     for layer in range(n_layers):
         layer_demand = demand if n_layers == 1 else demand * roots[layer]
-        evaporation[layer] = np.minimum(layer_demand * fullness[layer] ** params.stress_exponent, total[layer])
+        evaporation[layer] = np.minimum(layer_demand * fullness[layer] ** params.stress_exponent, np.maximum(available[layer], 0.0) if params.evaporation_depth > 0 else available[layer])
 
     fluxes = np.empty((len(SubsurfaceBucketFlux), *surface_shape), dtype=np.float64)
     fluxes[SubsurfaceBucketFlux.INFILTRATION] = infiltration
@@ -277,9 +292,35 @@ def t5():
         raise AssertionError("expected ValueError for a state without layers")
 
 
+def t6():
+    """With an evaporation depth the top layer dries past wilting point, slower as its dry store empties and never
+    below it; rain refills the dry store first; without the depth nothing changes; water is conserved."""
+    column = _column()
+    d = _derivatives([[0.0]])
+    dry = np.zeros((1, 1))
+    pet = np.full((1, 1), 6.0)
+    params = LayeredBucketParams(evaporation_depth=0.1)
+    at_wilting = np.array([[[0.0]], [[30.0]]])
+    dried, f = step_layered_bucket_model(at_wilting, column, dry, pet, d, params)
+    assert np.allclose(dried[:, 0, 0], [-0.5, 26.0]), "dry store 5 mm under a 15 mm plant store: fullness 0.25 of the top's 2 mm share"
+    assert np.isclose(f[F.EVAPORATION][0, 0], 4.5) and abs(at_wilting.sum() - dried.sum() - 4.5) < 1e-12
+    air_dry = np.array([[[-5.0]], [[30.0]]])
+    stopped, f = step_layered_bucket_model(air_dry, column, dry, pet, d, params)
+    assert np.allclose(stopped[:, 0, 0], [-5.0, 26.0]), "an air-dry layer gives nothing more"
+    wetted, f = step_layered_bucket_model(air_dry, column, np.full((1, 1), 3.0), dry, d, params)
+    assert np.allclose(wetted[:, 0, 0], [-2.0, 30.0]) and np.isclose(f[F.INFILTRATION][0, 0], 3.0)
+    state = column.capacity.copy()
+    for _ in range(400):
+        state, f = step_layered_bucket_model(state, column, dry, pet, d, params)
+    assert -5.0 <= state[0, 0, 0] < -4.0 and state[1, 0, 0] >= 0.0, "a long dry spell takes the top towards air-dry and the bottom to wilting point"
+    off, _ = step_layered_bucket_model(at_wilting, column, dry, pet, d, LayeredBucketParams())
+    assert np.allclose(off[:, 0, 0], [0.0, 26.0])
+
+
 def t():
     t1()
     t2()
     t3()
     t4()
     t5()
+    t6()

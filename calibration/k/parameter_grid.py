@@ -6,7 +6,7 @@ from app.api.k.run_request import RunRequest
 FIXED_FIELDS = ("stub", "write_every_days", "chunk_days", "record_fluxes")
 
 # Settings of the layered step that RunRequest does not carry, each with the check a value must pass.
-LAYERED_FIELDS = {"root_scale": lambda value: value > 0}
+LAYERED_FIELDS = {"root_scale": lambda value: value > 0, "evaporation_depth": lambda value: value >= 0}
 
 
 class ParameterGrid:
@@ -15,7 +15,7 @@ class ParameterGrid:
     Settings are named as on ``RunRequest``, which is everything that
     decides a run, so a configuration is a dict a ``RunRequest`` can be
     made from. The layered step's own settings (``LAYERED_FIELDS``:
-    ``root_scale``, m) may be varied too; ``split_configuration`` parts
+    ``root_scale`` and ``evaporation_depth``, m) may be varied too; ``split_configuration`` parts
     them from the request's.
 
     Parameters
@@ -79,7 +79,7 @@ def t():
     layered = ParameterGrid({"aspect_strength": [0], "root_scale": [0.1, 0.3]})
     assert layered.n_configurations == 2
     assert ParameterGrid.split_configuration(layered.list_configurations()[1]) == ({"aspect_strength": 0}, {"root_scale": 0.3})
-    for bad in ({"root_scale": [0]}, {"leak": [0]}, {"stub": ["a"]}, {"aspect_strength": []}, {"aspect_strength": [1, 1]}, {"percolation_fraction": [2]}):
+    for bad in ({"root_scale": [0]}, {"evaporation_depth": [-0.1]}, {"leak": [0]}, {"stub": ["a"]}, {"aspect_strength": []}, {"aspect_strength": [1, 1]}, {"percolation_fraction": [2]}):
         try:
             ParameterGrid(bad)
         except ValueError:

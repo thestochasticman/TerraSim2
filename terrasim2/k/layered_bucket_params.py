@@ -32,6 +32,10 @@ class LayeredBucketParams:
         the demand is its share of the roots within the root depth.
         Infinity, the default, spreads roots evenly, so a layer's share
         is its share of the depth. Positive.
+    evaporation_depth : float, m
+        How deep evaporation dries the soil below wilting point, towards
+        air-dry (``compute_dry_capacity``). 0, the default, stops every
+        layer at wilting point. Non-negative.
     """
 
     stress_exponent: float = 1.0
@@ -40,6 +44,7 @@ class LayeredBucketParams:
     lateral_multiplier: float = 1.0
     aspect_strength: float = 0.0
     root_scale: float = math.inf
+    evaporation_depth: float = 0.0
 
     def __post_init__(self):
         if not self.stress_exponent > 0:
@@ -54,6 +59,8 @@ class LayeredBucketParams:
             raise ValueError(f"aspect_strength must be non-negative, got {self.aspect_strength}")
         if not self.root_scale > 0:
             raise ValueError(f"root_scale must be positive, got {self.root_scale}")
+        if not self.evaporation_depth >= 0:
+            raise ValueError(f"evaporation_depth must be non-negative, got {self.evaporation_depth}")
 
 
 def t():
@@ -61,7 +68,8 @@ def t():
     p = LayeredBucketParams()
     assert (p.stress_exponent, p.percolation_fraction, p.rain_hours, p.lateral_multiplier, p.aspect_strength) == (1.0, 0.0, 24.0, 1.0, 0.0)
     assert p.root_scale == math.inf and LayeredBucketParams(root_scale=0.15).root_scale == 0.15
-    for bad in (dict(stress_exponent=0.0), dict(percolation_fraction=1.5), dict(rain_hours=0.0), dict(lateral_multiplier=0.0), dict(aspect_strength=-0.5), dict(root_scale=0.0)):
+    assert p.evaporation_depth == 0.0 and LayeredBucketParams(evaporation_depth=0.1).evaporation_depth == 0.1
+    for bad in (dict(stress_exponent=0.0), dict(percolation_fraction=1.5), dict(rain_hours=0.0), dict(lateral_multiplier=0.0), dict(aspect_strength=-0.5), dict(root_scale=0.0), dict(evaporation_depth=-0.1)):
         try:
             LayeredBucketParams(**bad)
         except ValueError:
