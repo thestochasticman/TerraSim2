@@ -15,7 +15,7 @@ These pages describe the code on `soil-physics-with-python` at commit `b8eebfc` 
 7. **[Vegetation](vegetation.md)**: the tree–grass map, tree root depth, the demand factor
 8. **[Observations](observations.md)**: observation records, preparation, pairing and scores
 9. **[Evaluation](evaluation.md)**: settings and scores at five sites, with provenance and limitations
-10. **[Calibration](calibration.md)**: choosing settings from a grid with part of the record held out; results at five sites, and the layered step by depth
+10. **[Calibration](calibration.md)**: choosing settings from a grid with part of the record held out; results at five sites, the layered step by depth, and the 38 OzNet stations
 11. **[Ingest](ingest.md)**: `troi_ingest`, sources and treatment
 12. **[Service](service.md)**: `app/api`, the run request, routes, known limitations
 13. **[Visualiser](visualiser.md)**: `app/visualiser`, pages, the bucket view and structure
@@ -101,6 +101,7 @@ These pages describe the code on `soil-physics-with-python` at commit `b8eebfc` 
 - [Results on 7 December 2026](calibration.md#results-on-7-december-2026)
 - [Layered step](calibration.md#layered-step)
 - [Sensor offsets](calibration.md#sensor-offsets)
+- [OzNet stations](calibration.md#oznet-stations)
 - [Limitations](calibration.md#limitations)
 
 ### [Ingest](ingest.md)

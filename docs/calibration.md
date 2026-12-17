@@ -139,6 +139,48 @@ How to read it:
 - **The choice changes.** With offsets the layered step chooses percolation 0 at all three sites, and at MRI a root scale of 0.1 m, not 0.3.
 - **At depth the layered step is still poor without offsets.** For the configuration chosen with offsets, the by-depth NSE at MRI runs from 0.50 at 0.05–0.15 m to −0.77 at 0.75–0.85 m, with a bias of +0.07 to +0.10 below 0.25 m.
 
+## OzNet stations
+
+Results on 17 December 2026. Each of the 38 OzNet stations is a site of its own (`data/oznet_sites.csv`), calibrated with the layered step against every calibrated soil moisture probe to 0.9 m, with sensor offsets, KGE and four periods held out.
+
+```bash
+python -m calibration.f.calibrate_sites --table data/oznet_sites.csv --out <folder> --sites-root <troi out_dir> \
+    --step layered --fit-offsets --workers 16 \
+    --set percolation_fraction=0,0.01,0.05,0.2,1 --set root_scale=0.1,0.3,1,100 --set lateral_multiplier=1,10
+```
+
+That is 40 configurations per station, 1 h 37 min on 16 cores (52 service units). 37 stations were scored on 632,051 station-days of probe readings. `summary.txt` in the output folder has one row per station.
+
+Medians over the stations of each catchment. "No offsets" is the configuration chosen with offsets, scored without them.
+
+| Catchment | Stations | Mean size of offset | Held out, offsets: KGE, unbiased RMSE | No offsets: KGE, bias, unbiased RMSE |
+|---|---|---|---|---|
+| Adelong (A) | 5 | 0.043 | 0.868, 0.044 | 0.652, +0.027, 0.067 |
+| Kyeamba (K) | 12 | 0.049 | 0.755, 0.060 | 0.568, +0.019, 0.064 |
+| Murrumbidgee (M) | 7 | 0.070 | 0.813, 0.038 | 0.118, +0.023, 0.074 |
+| Yanco (Y) | 13 | 0.071 | 0.720, 0.078 | 0.393, +0.016, 0.093 |
+| All | 37 | 0.058 | 0.765, 0.061 | 0.443, +0.017, 0.074 |
+
+By depth, for each station's chosen configuration without offsets (medians over the stations with that probe):
+
+| Probe | Stations | Bias | Share of stations too wet | Unbiased RMSE | r |
+|---|---|---|---|---|---|
+| 0–0.05 m | 20 | +0.070 | 0.95 | 0.061 | 0.72 |
+| 0–0.07 m | 15 | +0.061 | 0.87 | 0.038 | 0.79 |
+| 0–0.08 m | 17 | +0.069 | 0.88 | 0.040 | 0.75 |
+| 0–0.30 m | 37 | +0.007 | 0.57 | 0.046 | 0.73 |
+| 0.30–0.60 m | 37 | −0.043 | 0.35 | 0.050 | 0.57 |
+| 0.60–0.90 m | 37 | −0.004 | 0.43 | 0.048 | 0.50 |
+
+How to read it:
+
+- **With each sensor's level conceded, the choice holds held out.** KGE held out is 0.41 to 0.92 over the stations, median 0.77, against 0.81 in sample. Unbiased RMSE held out is 0.036 to 0.139 m³/m³, median 0.061.
+- **Without offsets the model is not reliable in level.** KGE is −0.23 to 0.82, median 0.44, and NSE is negative at 15 of 37 stations. The mean offset is 0.016 to 0.135 m³/m³ in size, median 0.058.
+- **The top few centimetres are too wet.** The surface probes read 0.06 to 0.07 m³/m³ below the model at about nine stations in ten. Over 0–0.30 m the bias is near zero, and at 0.30–0.60 m the model is 0.04 too dry at the median.
+- **Timing weakens with depth.** Within one probe, r is 0.72 to 0.79 near the surface and 0.50 at 0.60–0.90 m. The by-depth r is the cleanest measure of timing here: with one station per site, the pooled scores mix depths, and offsets explain the differences between depths by construction.
+- **The settings are not stable across stations.** Root scale 0.1 m is chosen at 27 of 37 stations. Percolation is chosen at every value tried, 1 at 14 stations and 0 at 9, and lateral multiplier 10 at 26. Only 8 stations chose the same configuration in every period.
+- **K5 was not scored.** Its rain and reference evapotranspiration are missing on the first day of its record (13 November 2001), and every run from that day is undefined.
+
 ## Limitations
 
 - **The start state uses the first survey.** Every configuration starts from the first date's mean content, so the first period's observations are not independent of its runs. There is no spin-up.
