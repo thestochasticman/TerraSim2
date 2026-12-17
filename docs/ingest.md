@@ -1,7 +1,7 @@
 # Ingest
 
 <!-- nav -->
-← [Evaluation](evaluation.md) · [Index](README.md) · [Service](service.md) →
+← [Calibration](calibration.md) · [Index](README.md) · [Service](service.md) →
 <!-- /nav -->
 
 `troi_ingest` turns a `Troi` (the lab's description of a region and date range, with a `Config` naming the data stores) into the folders the model reads. It is the only program that reads a data store or imports a lab package. It imports `terrasim2` to build its objects. `terrasim2` does not import `troi_ingest`.

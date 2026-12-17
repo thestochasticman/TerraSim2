@@ -27,6 +27,8 @@ dependencies:
   - httpx
   # app/visualiser
   - nodejs=22
+  # oznet: the archive's legacy .xls workbooks
+  - xlrd
   # troi_ingest and the lab packages it calls
   - pandas
   - pyarrow

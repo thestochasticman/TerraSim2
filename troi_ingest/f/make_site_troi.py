@@ -1,10 +1,12 @@
+from pathlib import Path
+
 from troi import Config, Troi, config as troi_config
 
-from troi_ingest.f.read_dense_sites import read_dense_sites
+from troi_ingest.f.read_dense_sites import DENSE_SITES_CSV, read_dense_sites
 
 
-def make_site_troi(stub: str, config: Config = troi_config) -> Troi:
-    """The Troi for one site in ``data/dense_sites.csv``.
+def make_site_troi(stub: str, config: Config = troi_config, table: Path = DENSE_SITES_CSV) -> Troi:
+    """The Troi for one site in a site table, ``data/dense_sites.csv`` unless another is named.
 
     Constructing a Troi registers it under ``config``; the same stub with a
     different bbox or dates raises, which is troi's own guard against a site
@@ -16,14 +18,17 @@ def make_site_troi(stub: str, config: Config = troi_config) -> Troi:
         A ``stub`` value from the site table, for example ``"esdale"``.
     config : Config
         Where outputs and store caches live. Defaults to the machine's troi config.
+    table : Path
+        A table with ``dense_sites.csv``'s columns, for example
+        ``data/oznet_sites.csv``.
 
     Returns
     -------
     Troi
     """
-    sites = {s["stub"]: s for s in read_dense_sites()}
+    sites = {s["stub"]: s for s in read_dense_sites(table)}
     if stub not in sites:
-        raise KeyError(f"no site {stub!r} in dense_sites.csv; have {sorted(sites)}")
+        raise KeyError(f"no site {stub!r} in {Path(table).name}; have {sorted(sites)}")
     s = sites[stub]
     return Troi(bbox=s["bbox"], start=s["start"], end=s["end"], stub=stub, config=config)
 

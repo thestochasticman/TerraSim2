@@ -14,11 +14,12 @@ Process-based soil moisture modelling on terrain, with a React app for visualisi
 ## Model inputs
 
 - The model assumes its inputs are already prepared. `troi_ingest` prepares them from a `Troi`; `terrasim2` consumes them. The handoff is a `ModelInputs` object: a `TerrainGrid`, a `CellToTileMap` on it, and `rain` and `pet` as `TileSeries` on the same tiles and dates, plus free-form `meta` provenance.
-- Soil comes from the Soil and Landscape Grid of Australia (SLGA) at 90 m, so it is held like SILO: a second `CellToTileMap` onto SLGA's pixels and, per pixel and depth layer, the prepared plant-available fraction and textural class (`SoilLayers`). A cell's capacity is that fraction summed over the layers the roots reach; `capacity.npy` holds it for the root depth recorded in the manifest, and `load_model_inputs(folder, root_depth)` recomputes it for another. A run sees the soil as one `SoilHydraulics` built from the layers at the inputs' root depth: capacity, and from the stored Campbell curve the saturated conductivity (book eq. 6.34) and the contents at field capacity and wilting point, all per cell.
+- Soil comes from the Soil and Landscape Grid of Australia (SLGA) at 90 m, so it is held like SILO: a second `CellToTileMap` onto SLGA's pixels and, per pixel and depth layer, the prepared plant-available fraction and textural class (`SoilLayers`). A cell's capacity is that fraction summed over the layers the roots reach; `capacity.npy` holds it for the root depth recorded in the manifest, and `load_model_inputs(folder, root_depth)` recomputes it for another. A run sees the soil as one `SoilHydraulics` built from the layers at the inputs' root depth: capacity, and from the stored Campbell curve the saturated conductivity (book eq. 6.34) and the contents at field capacity and wilting point, all per cell. The layered step sees it as a `SoilColumn` (`SoilLayers.compute_column`): the same per layer, each layer keeping its own curve, for one root depth over the terrain.
 - On disk, a `ModelInputs` is one folder in a versioned layout (`ModelInputs.FORMAT_VERSION`, now 4): `manifest.json`, `elevation.npy`, `capacity.npy`, `tile_index.npy`, `rain.csv`, `pet.csv`, and when the inputs carry soil layers `soil_tile_index.npy`, `soil_fraction.npy`, `soil_texture.npy`, `soil_campbell.npy` (theta_s, psi_e, b per layer and tile) with the layer bounds, the root depth and the latitude (degrees, the bbox's middle; what the sun's path over the terrain is computed from) in the manifest. Only NumPy and the standard library are needed to read it. `write_model_inputs` and `load_model_inputs` in `terrasim2/f/` define the layout; `load_model_inputs` refuses other versions.
 - `troi_ingest.ingest_to_disk(troi)` writes to `{troi.out_dir}/model_inputs` and skips the work when a manifest with the same version, stub, bbox and dates is already there.
 - `data/dev_sites/{stub}/model_inputs/` holds committed, prepared inputs: `example` (the lab example region, January 2024) and the six validation sites from `data/dense_sites.csv`, produced by `python -m troi_ingest.f.ingest_sites` and copied in. `terrasim2` tests that need real inputs load these; nothing in `terrasim2` ever calls `troi_ingest` or needs a store. Regenerate and re-copy when the format version or the site table changes.
 - Observations are held the same way. `troi_ingest.f.ingest_observations` reads the lab's compiled file (`~/Downloads/Dense_sites/all_sites_observations.parquet`, see `data/dense_sites.md`), locates each point on the site's window and averages a station's readings per day and depth interval; `python -m troi_ingest.f.ingest_site_observations` writes every site with observations to `{out_dir}/{stub}/observations`, copied into `data/dev_sites/{stub}/observations/` (`manifest.json` and `observations.npz`, versioned by `SiteObservations.FORMAT_VERSION`). A `SiteObservations` is cells, dates, stations, a depth interval and a volumetric content per point; `pair_run_with_observations` reads a run at each one through `compute_water_content` (`theta_wp + moisture / root depth`), and `score_pairs` gives n, bias, rmse, ubrmse, r, NSE and KGE, the scores TerraSim v1 used. Nerrigundah has no observations in the compiled file.
+- The OzNet stations are sites too, one per station, but not committed. `python -m oznet.f.write_site_table` writes `data/oznet_sites.csv` (stub `oznet_<code>`, a window of 0.005 degrees about the station, the span of its record); `python -m troi_ingest.f.ingest_sites --table data/oznet_sites.csv` and `python -m troi_ingest.f.ingest_oznet_site_observations` put each site's `model_inputs` and `observations` under `{troi out_dir}/{stub}/`, and `calibrate_site oznet_<code> --sites-root {troi out_dir}` reads them there. `troi_ingest` imports `oznet` for this; `oznet` still imports nothing of ours.
 - Vegetation is held the same way again: `troi_ingest.f.ingest_vegetation` reads a year of Sentinel-2 NDVI from the lab's cube (`choose_reference_period`: the site's own last year when the archive has it, else 2023), takes each cell's 10th, 50th and 90th percentiles, and `classify_vegetation` calls a cell a tree where the low stays at or above `tree_low_min` and the swing is at most `tree_amplitude_max`; `python -m troi_ingest.f.ingest_site_vegetation` writes `data/dev_sites/{stub}/vegetation/` (`manifest.json`, `vegetation.npz`, versioned by `VegetationMap.FORMAT_VERSION`). A root depth may be a field: `SoilLayers.compute_hydraulics`, `SoilHydraulics`, `ModelInputs` and `load_model_inputs` take one value or a (rows, cols) array, and a `RunRequest` with `tree_root_depth` makes tree cells that deep and the rest `root_depth` (`compute_root_depth_field`). `write_model_inputs` refuses a field: inputs on disk carry the producer's one depth. Likewise `ModelInputs.demand_factor`, a positive (rows, cols) field the reference evapotranspiration is multiplied by before every step: set at run time by `compute_demand_factor` from the map's crop coefficient (`compute_crop_coefficient` on the NDVI low) divided by the grid's mean coefficient, to the request's `cover_strength`, never written; the division keeps the site's mean demand at the reference so only the pattern moves. Esdale's campaign said persistent cover dries the ground independently of aspect (partial r −0.56); Tarrawarra's pasture carries no cover signal beyond aspect, so the strength is a site setting (Esdale 4, Tarrawarra 0).
 - Field capacity and wilting point are read off the Campbell curve at `SoilConventions`: −10 and −500 J/kg, not the book's −33 and −1500. At 205 surveyed APSoil profiles the book's convention put the SLGA-derived field capacity 0.09–0.10 m³/m³ below the measured drained upper limit at every depth and texture class; −10 J/kg reproduces it, and −500 corrects the estimated curve's too-steep dry end against the measured lower limit (write-up as a comment on PR #25; data and scripts under `~/Documents/Troi-Outputs/calibration/apsoil/`). The manifest's `soil.conventions` records what the stored fraction was read between, and `SoilLayers` reads its hydraulics at the same suctions. The book's soils page keeps the book's values; the soil column page uses the model's.
 
@@ -27,6 +28,15 @@ Process-based soil moisture modelling on terrain, with a React app for visualisi
 - A run's histories go to a zarr store when `run_model` is given a folder: `moisture` (T, rows, cols) and `fluxes` (T, n_fluxes, rows, cols), float64, chunked per `RunStoreParams`, written in blocks of `write_every_days`. The store's attributes carry `dates`, `days_written` (leading days safe to read while the run is going), `complete` and `flux_names` (what each index of the flux axis is, so readers need not know the step). `load_run_result` opens it read-only; `RunResult` never copies the arrays.
 - `app/api` is the service the visualiser talks to. A `RunRequest` (site stub plus model and store settings, including the root depth) and the inputs' write time hash to a run id; the same request on the same inputs is the same run, and a complete store is served without rerunning. Runs execute as a separate process (`execute_run`) so the service stays responsive. Readers never go past `days_written`.
 - Routes: `GET /sites`, `POST /runs`, `GET /runs/{id}`, `GET /runs/{id}/terrain`, `GET /runs/{id}/moisture/{t}` (float32 bytes), `GET /runs/{id}/series`, `GET /runs/{id}/comparison` (scores against the site's observations, overall, per survey date and per station; 404 for a site without observations), `GET /runs/{id}/pairs` (every observation with the run's value at it, six float32 columns), `GET /soils/retention` (the book's retention curves per texture), `GET /soils/texture` (the USDA triangle on a grid, classified), `GET /soils/column` (one layered column's available water; query `textures`, `root_depth`, `model`). Start it with `python -m app.api.f.serve [port]` from the repo root in the `borevitz_lab` environment.
+
+## Calibration
+
+- `calibration/` chooses a site's settings from a grid and reports how the choice holds on observations it was not chosen on. `python -m calibration.f.calibrate_site <stub>` runs every configuration once (`evaluate_grid`, each a `run_configuration` keeping only the observed cells), stores what each says at every observation, then `cross_validate_grid` holds out each consecutive period of the record in turn. Results go to `$TERRASIM2_CALIBRATION/<stub>` or `.calibration/<stub>` (ignored by git); `--reuse` scores a stored grid again without running.
+- A configuration is a `RunRequest`, prepared exactly as the service prepares it, except the start state: every cell starts at the mean content observed on the first survey date (`compute_initial_moisture`), which is what `docs/evaluation.md` did. `run_configuration`'s test reproduces the recorded Tarrawarra row.
+- How each site is scored (root depth, which layers, averaged or not) is a `ScoringTarget` in `lookup_site_target`. The objective decides the choice: at Tarrawarra KGE prefers no aspect and NSE or the within-date correlation prefer aspect 2.
+- `--step layered` calibrates `step_layered_bucket_model` against every probe depth within a 1 m root zone, each observation read over its own interval, with `root_scale` in the grid (a large finite value for even roots, never infinity). Results go to `<stub>_layered`. Run stores, the service and the visualiser do not carry layers yet.
+- `--fit-offsets` concedes each sensor's level (one constant per station and depth, at least 30 pairs) before choosing, fitted on the training periods only. The offsets average 0.08 to 0.11 m³/m³ in size at MRI, Llara and SASMAS Stanley: the level is the larger part of the error there. KGE and NSE with offsets are not comparable with those without; read unbiased RMSE and per-station r.
+- On Gadi a grid runs as a job: `python -m gadi.f.submit_command --name ts2-cal-<site> --ncpus 8 --mem 32 --hours 1 --set TERRASIM2_CALIBRATION=<folder> -- python -m calibration.f.calibrate_site <stub> --workers 8`.
 
 ## Gadi
 
@@ -63,6 +73,7 @@ TerraSim2/
 │   │   ├── tile_series.py           # one variable's daily values, one column per tile; source-agnostic
 │   │   ├── bucket_model_params.py   # frozen dataclass of the bucket step's tunables (stress_exponent)
 │   │   ├── subsurface_bucket_params.py # frozen dataclass: stress_exponent, percolation_fraction (0 = impermeable base), rain_hours (sets the day's infiltration limit), lateral_multiplier (anisotropy of the downslope drainage; 1 = matrix), aspect_strength (demand follows solar_ratio to this power; 0 = off)
+│   │   ├── layered_bucket_params.py # frozen dataclass: the subsurface step's five tunables plus root_scale (m, e-folding depth of root density; infinity = even)
 │   │   ├── bucket_flux.py           # IntEnum: INFILTRATION=0, RUNOFF=1, EVAPORATION=2; axis-0 index of the bucket step's flux array
 │   │   ├── routed_bucket_flux.py    # IntEnum: INFILTRATION=0, INFLOW=1, SURFACE_FLOW=2, RUNOFF=3, EVAPORATION=4; the routed step's flux axis
 │   │   ├── subsurface_bucket_flux.py # IntEnum: INFILTRATION, INFLOW, SURFACE_FLOW, SUBSURFACE_LATERAL_FLOW, PERCOLATION, RUNOFF, EVAPORATION; the subsurface step's flux axis
@@ -74,8 +85,9 @@ TerraSim2/
 │   │   ├── soil_conventions.py      # frozen dataclass: the suctions field capacity (-10 J/kg) and wilting point (-500 J/kg) are read at, calibrated against APSoil's measured limits; the book's -33/-1500 on request
 │   │   ├── campbell_params.py       # frozen dataclass of Campbell's retention curve: theta_s, psi_e, b (book eq. 5.27); floats, or arrays for one curve per cell
 │   │   ├── van_genuchten_params.py  # frozen dataclass of van Genuchten's curve: theta_s, theta_r, alpha, n; m = 1 - 1/n (book eq. 5.29)
-│   │   ├── soil_layers.py           # a layered soil per tile of a coarse soil source: CellToTileMap, layer bounds, available fraction, texture and Campbell curve per layer, and the SoilConventions the fraction was read at; compute_capacity(root depth) -> mm per cell, compute_hydraulics(root depth) -> SoilHydraulics
+│   │   ├── soil_layers.py           # a layered soil per tile of a coarse soil source: CellToTileMap, layer bounds, available fraction, texture and Campbell curve per layer, and the SoilConventions the fraction was read at; compute_capacity(root depth) -> mm per cell, compute_hydraulics(root depth) -> SoilHydraulics, compute_column(root depth) -> SoilColumn
 │   │   ├── soil_hydraulics.py       # each cell's soil over the root depth as arrays: capacity always; k_sat, b, theta_s, theta_fc, theta_wp when a curve is known; require_conductivity(); free_capacity = (theta_s - theta_fc) x root depth, mm
+│   │   ├── soil_column.py           # each cell's soil as the stack of layers the roots reach: bounds, and per layer capacity, k_sat, b, theta_s, theta_fc, theta_wp (L, rows, cols); thickness, free_capacity, total_capacity; from_hydraulics() -> the one-layer column of a SoilHydraulics
 │   │   ├── vegetation_thresholds.py # frozen dataclass: tree_low_min, tree_amplitude_max, the NDVI rule that tells trees from grass
 │   │   ├── vegetation_map.py        # what grows on each cell: class_index (0 grass, 1 tree, -1 unknown) and the NDVI low, median, high it came from; FORMAT_VERSION; compute_fraction(class), compute_root_depth(depth per class, unknown depth) -> field, compute_crop_coefficient() -> Kc per cell from the low
 │   │   ├── site_observations.py     # point measurements of volumetric water content on a grid's cells: dates, row, col, station, depth interval, vwc, n; FORMAT_VERSION; select_day, select_layer
@@ -86,7 +98,12 @@ TerraSim2/
 │       ├── step_bucket_model.py     # one day of closed per-cell buckets: infiltrate, overflow, evaporate; no lateral flow
 │       ├── step_routed_bucket_model.py # one day of buckets whose overflow cascades downhill within the day (cascade_downhill), recorded as SURFACE_FLOW; only outlets shed runoff
 │       ├── step_subsurface_bucket_model.py # buckets with a free store between field capacity and saturation that drains downslope by Darcy at the Campbell conductivity of its content and percolates down by percolation_fraction; rain infiltrates up to K_s g rain_hours; surface excess and subsurface flow cascade downhill (cascade_downhill); what a cell passes on over the surface is recorded as SURFACE_FLOW
+│       ├── step_layered_bucket_model.py # the subsurface step with the root zone as a stack of layers, state (L, rows, cols): rain fills from the top, each layer's free store drains downslope by its thickness and down into the layer below at K(theta) g, the bottom percolates by percolation_fraction, inflow is shared by room, evaporation by root share; one layer is step_subsurface_bucket_model exactly; fluxes are column totals on SubsurfaceBucketFlux
 │       ├── run_model.py             # (step, ModelInputs, params, folder=None, store_params) -> RunResult; one SoilHydraulics and one TerrainDerivatives per run; in memory, or blocks into a zarr store with flux_names in its attrs
+│       ├── run_model_at_cells.py    # (step, ModelInputs, params, row, col) -> moisture (T, K) at chosen cells only; the same run as run_model, memory independent of the grid
+│       ├── run_layered_model_at_cells.py # (ModelInputs, SoilColumn, moisture (L, rows, cols), LayeredBucketParams, row, col) -> moisture (T, L, K); how a layered run is read until the stores carry layers
+│       ├── compute_layer_water_content.py # (moisture (.., L, rows, cols) mm, SoilColumn) -> theta m3/m3 per layer: theta_wp + moisture / thickness
+│       ├── compute_root_fractions.py    # (bounds, root_scale) -> the share of the roots in each layer, exponential with depth; even when the scale is infinite
 │       ├── create_run_store.py      # empty zarr group: moisture (T, rows, cols), fluxes (T, n, rows, cols), attrs dates/complete/flux_names/meta
 │       ├── write_run_block.py       # write n consecutive days into the store
 │       ├── load_run_result.py       # open a store read-only as a RunResult; refuses incomplete runs unless asked
@@ -129,6 +146,7 @@ TerraSim2/
 ├── data/
 │   ├── dense_sites.csv    # one row per validation site: stub, bbox (WSEN), start, end; source of truth for site Trois
 │   ├── dense_sites.md     # the same table with caveats and provenance
+│   ├── oznet_sites.csv    # one row per OzNet station, the same columns; written by oznet.f.write_site_table; its inputs and observations are not committed
 │   └── dev_sites/         # committed prepared inputs and observations, ~17 MB in all
 │       ├── example/model_inputs/        # lab example region, January 2024
 │       ├── esdale/model_inputs/         # one folder per site in data/dense_sites.csv ...
@@ -156,8 +174,8 @@ TerraSim2/
 │       ├── ingest.py            # Troi -> ModelInputs in memory with soil layers; capacity at ROOT_DEPTH (0.3 m); provenance in meta
 │       ├── ingest_to_disk.py    # Troi -> folder via write_model_inputs; skips when the manifest is current
 │       ├── read_dense_sites.py  # data/dense_sites.csv -> list of site dicts (stub, bbox, start, end)
-│       ├── make_site_troi.py    # stub -> Troi from the site table, under a given Config
-│       ├── ingest_sites.py      # stubs -> {stub: folder}; `python -m troi_ingest.f.ingest_sites [stubs]` runs every site
+│       ├── make_site_troi.py    # stub -> Troi from the site table, under a given Config; another table with the same columns on request
+│       ├── ingest_sites.py      # stubs -> {stub: folder}; `python -m troi_ingest.f.ingest_sites [stubs]` runs every site; `--table data/oznet_sites.csv` for another table's sites
 │       ├── locate_points_on_window.py   # (lon, lat, bbox) -> (row, col, inside) on the bbox's Sentinel-2 window
 │       ├── read_dense_observations.py   # (parquet sites, path) -> DataFrame of the compiled observation file's rows
 │       ├── ingest_observations.py       # stub -> SiteObservations on the site's window: points located, dropped outside and counted, a station's readings averaged per day and depth; SITE_SOURCES maps stubs to the file's sites
@@ -165,7 +183,9 @@ TerraSim2/
 │       ├── load_ndvi_features.py        # (Troi, grid, start, end) -> NDVI low (p10), median, high (p90) and n_clear per cell from the Sentinel-2 cube, NaN under min_clear looks
 │       ├── ingest_vegetation.py         # (stub, thresholds) -> VegetationMap: the reference period's features classified, provenance in meta
 │       ├── ingest_site_vegetation.py    # stubs -> {stub: folder}; `python -m troi_ingest.f.ingest_site_vegetation [stubs]`; checks the shape against the committed inputs
-│       └── ingest_site_observations.py  # stubs -> {stub: folder}; `python -m troi_ingest.f.ingest_site_observations [stubs]`; checks the shape against the committed inputs
+│       ├── ingest_site_observations.py  # stubs -> {stub: folder}; `python -m troi_ingest.f.ingest_site_observations [stubs]`; checks the shape against the committed inputs
+│       ├── ingest_oznet_observations.py # oznet_<code> -> SiteObservations: the station at its window's middle, one observation per calibrated soil moisture sensor and day, percent as a fraction
+│       └── ingest_oznet_site_observations.py # stubs -> {stub: folder}; `python -m troi_ingest.f.ingest_oznet_site_observations [stubs]` writes {out_dir}/{stub}/observations
 ├── gadi/                  # run the app on NCI Gadi through PBS and reach it over an ssh tunnel; own k/, f/, tests.py (PASS/SKIP/FAIL, SKIP without PBS); standard library only, imports nothing of ours
 │   ├── tests.py
 │   ├── k/
@@ -193,10 +213,13 @@ TerraSim2/
 │       ├── build_environment.py # `python -m gadi.f.build_environment` on a login node: submit that job on copyq (1 core, 16 GB) unless one is live; LAB_REPOS names the checkouts
 │       ├── render_command_script.py # (PbsResources, AppEnvironment, command, variables) -> a job that activates conda, exports the variables and runs the command from the repo
 │       └── submit_command.py    # `python -m gadi.f.submit_command --name <job> --queue copyq --hours 10 --set NAME=VALUE -- <command>`: run any repo command as a job unless one of that name is live
-├── oznet/                 # the OzNet (Murrumbidgee soil moisture network) archive: list it, download it, resumably; own k/, f/, tests.py (SKIP when the server is unreachable); download needs the standard library only
+├── oznet/                 # the OzNet (Murrumbidgee soil moisture network) archive: list it, download it, resumably, locate its stations and read their workbooks into daily series; own k/, f/, tests.py (SKIP when the server or the archive is not there); download needs the standard library only, reading needs xlrd and NumPy
 │   ├── tests.py
 │   ├── k/
-│   │   └── oznet_file.py        # frozen dataclass: site, station, year, period, url; is_core (the 38 stations with published coordinates), is_tower (the JAXA flux tower), select("core" | "tower" | "all"); get_local_path(root) mirrors the archive below webData
+│   │   ├── oznet_file.py        # frozen dataclass: site, station, year, period, url; is_core (the 38 stations with published coordinates), is_tower (the JAXA flux tower), select("core" | "tower" | "all"); get_local_path(root) mirrors the archive below webData
+│   │   ├── station.py           # frozen dataclass: code, latitude, longitude (degrees), elevation (m), description; site (the catchment, from the code's letter)
+│   │   ├── sensor.py            # frozen dataclass: variable (soil_moisture | suction | temperature | rainfall), depth_top, depth_bottom (m), units; is_calibrated (False for raw probe periods); to_dict, from_dict
+│   │   └── station_series.py    # one station's daily means: code, dates, sensors, values (S, D), counts (readings behind each mean); FORMAT_VERSION; select_sensors(variable)
 │   └── f/
 │       ├── parse_manifest.py    # the server's jsonData.json -> list of OznetFile, the URL pulled from each entry's HTML anchor
 │       ├── fetch_url.py         # url -> bytes by urllib, the URL percent-encoded first (the tower's folders have spaces); HTTPError carries the status
@@ -204,7 +227,40 @@ TerraSim2/
 │       ├── download_file.py     # (OznetFile, root) -> fetched or already held; written to .part then renamed, so a cut-off download never looks complete
 │       ├── download_files.py    # many files, WORKERS (12) connections at once since the server limits each to about 10 kB/s; failures reported, not fatal
 │       ├── download_documents.py # the archive's five reports and the tower's variable table -> {root}/documentation/
-│       └── download_archive.py  # `python -m oznet.f.download_archive [--root | $OZNET_DIR] [--stations core|tower|all]`: download the selection's missing files and the documents, write {root}/manifest.json listing every file the server has and whether it is held; safe to rerun
+│       ├── download_archive.py  # `python -m oznet.f.download_archive [--root | $OZNET_DIR] [--stations core|tower|all]`: download the selection's missing files and the documents, write {root}/manifest.json listing every file the server has and whether it is held; safe to rerun
+│       ├── parse_station_page.py # a station's page on the OzNet site -> Station (position, elevation, description)
+│       ├── download_stations.py # `python -m oznet.f.download_stations [--root | $OZNET_DIR]`: the 38 CORE_STATIONS' pages -> {root}/stations.json
+│       ├── parse_column_header.py # a workbook column's name and units -> Sensor or None; depths from the name ("0-30cm", a point depth as a POINT_LENGTH interval about it)
+│       ├── read_workbook.py     # one .xls -> (times, sensors, values (S, N)) from its "<n>min Data" sheet; the archive's missing codes (-99 and below) become NaN
+│       ├── compute_daily_means.py # (times, values) -> (dates, means, counts) per calendar day, NaN ignored; a reading at midnight closes the day before
+│       ├── read_station_series.py # (root, code) -> StationSeries of soil moisture and suction from every workbook the station has; unreadable workbooks skipped, moisture outside 0-100 % dropped
+│       ├── write_station_series.py # StationSeries -> folder (manifest.json, series.npz)
+│       ├── load_station_series.py # folder -> StationSeries; refuses other FORMAT_VERSIONs
+│       ├── prepare_daily_series.py # `python -m oznet.f.prepare_daily_series [--root | $OZNET_DIR] [stations]`: every station's workbooks -> {root}/daily/<code>/
+│       └── write_site_table.py  # `python -m oznet.f.write_site_table [--root | $OZNET_DIR]`: a model site per station (stub oznet_<code>, a window of 0.005 degrees about it, the span of its calibrated soil moisture) -> data/oznet_sites.csv, in dense_sites.csv's columns
+├── calibration/           # choose a site's settings reproducibly and say how the choice holds on data it did not see; own k/, f/, tests.py; imports terrasim2 and app.api (RunRequest, prepare_inputs)
+│   ├── tests.py
+│   ├── k/
+│   │   ├── scoring_target.py    # frozen dataclass: stub, root_depth, the observation layers scored, average_layers (one mean per station-day, complete days only); to_dict, from_dict
+│   │   └── parameter_grid.py    # candidate values per RunRequest field; list_configurations() -> every combination as a dict; LAYERED_FIELDS (root_scale) may be gridded too, split_configuration separates them from the request's
+│   └── f/
+│       ├── lookup_site_target.py       # stub -> ScoringTarget; SITE_TARGETS records how docs/evaluation.md scored the five sites; with layered=True, LAYERED_SITE_TARGETS: a 1 m root zone and every probe depth in it, each on its own (mri, llara, sasmas_stanley); any oznet_<code> has both: 0-0.3 m for one store, the probes to 0.9 m for the layered step
+│       ├── select_observations.py      # (SiteObservations, ScoringTarget) -> the observations scored, layers averaged per station-day when asked
+│       ├── compute_initial_moisture.py # (observations, SoilHydraulics) -> start state mm: every cell at the first survey date's mean content, between empty and saturated
+│       ├── run_configuration.py        # (RunRequest, observations, model_inputs folder) -> modelled content per observation, via run_model_at_cells
+│       ├── run_layered_configuration.py # (RunRequest, observations, model_inputs folder, root_scale) -> the layered step's content per observation over the observation's own depth interval
+│       ├── score_by_layer.py           # (observations, modelled) -> score_configuration's scores per depth interval, shallowest first
+│       ├── score_configuration.py      # (observations, modelled) -> score_pairs' scores plus within_date_r (pattern in space) and per_station_r (timing), means over groups with enough pairs
+│       ├── compute_objective_value.py  # (scores, objective) -> one number, larger better; OBJECTIVES; NaN ranks last
+│       ├── split_dates_into_folds.py   # (dates, n_folds) -> the consecutive period each observation falls in
+│       ├── cross_validate_grid.py      # (observations, modelled (C, N), n_folds, objective) -> the in-sample choice and scores beside the scores pooled from periods each held out of its own choice; fit_offsets moves each configuration onto every sensor's level first, fitted only on the observations chosen on
+│       ├── fit_sensor_offsets.py       # (observations, modelled, fit indices, min_pairs) -> each observation's sensor's offset (mean observed minus modelled; a sensor is a station at a depth interval) and the table of sensors
+│       ├── read_git_commit.py          # folder -> the checkout's commit, "+changes" when tracked files differ
+│       ├── evaluate_grid.py            # (ScoringTarget, ParameterGrid, folder, step, workers) -> folder with observations/, modelled.npy (C, N) and grid.json; FORMAT_VERSION; step "layered" runs run_layered_configuration
+│       ├── read_grid_results.py        # folder -> record, target, configurations, observations, modelled
+│       ├── render_report.py            # report dict -> text: in-sample and held-out rows, the chosen settings, each period
+│       ├── calibrate_site.py           # `python -m calibration.f.calibrate_site <stub> [--set name=v1,v2] [--objective kge] [--folds 4] [--workers N] [--reuse]`: evaluate_grid then cross_validate_grid; writes report.json and report.txt; DEFAULT_VALUES is the 504-configuration grid; `--step layered` uses the layered target, writes to <stub>_layered and reports by depth; `--fit-offsets` chooses and scores with sensor offsets and keeps the unadjusted scores beside them; `--sites-root <folder>` reads <stub>/model_inputs and <stub>/observations from there
+│       └── calibrate_sites.py          # `python -m calibration.f.calibrate_sites [stubs | --table <site table>] --out <folder> ...`: calibrate_site per site into {folder}/{stub}, a site that cannot be calibrated skipped; summary.json and summary.txt, one row per site
 └── app/                   # the visualiser and the service it talks to
     ├── api/               # Python service: own k/, f/, tests.py (PASS/SKIP/FAIL, --watch); imports terrasim2
     │   ├── k/run_request.py        # pydantic RunRequest: stub, step (bucket | routed | subsurface), stress_exponent, initial_fullness, root_depth, percolation_fraction, rain_hours, lateral_multiplier, aspect_strength, cover_strength, tree_root_depth (optional), write_every_days, chunk_days, record_fluxes
@@ -212,7 +268,9 @@ TerraSim2/
     │       ├── compute_run_id.py   # (RunRequest, inputs key) -> "{stub}-{12 hex}"; same request on the same inputs, same id
     │       ├── read_inputs_key.py  # model_inputs folder -> "v{version}@{written_at}", so a store from older inputs is never served
     │       ├── find_inputs.py      # stub -> model_inputs folder, searching roots in order (data/dev_sites by default)
-    │       ├── execute_run.py      # the worker: inputs + request -> run_model with the requested step into a store, inputs prepared at the request's root depth (capacity and hydraulics alike); also `python -m app.api.f.execute_run`
+    │       ├── prepare_inputs.py   # (RunRequest, model_inputs folder) -> ModelInputs ready to run: the request's root depth (or field), demand factor and start fullness
+    │       ├── build_step_params.py # RunRequest -> the parameter object its step takes
+    │       ├── execute_run.py      # the worker: prepare_inputs + build_step_params -> run_model with the requested step into a store; STEPS maps a step name to its function and flux enum; also `python -m app.api.f.execute_run`
     │       ├── launch_run.py       # start execute_run as a subprocess; writes request.json and worker.log beside the store
     │       ├── read_run_status.py  # store -> missing | running | complete, days_written, shape, dates
     │       ├── read_moisture_day.py # store, t -> float32 bytes; refuses days not yet written

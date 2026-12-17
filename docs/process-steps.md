@@ -67,6 +67,31 @@ The step calls `require_conductivity()` and fails on inputs without a retention 
 
 Lateral flow and percolation are computed once per day from the state after infiltration. A cell's outflow therefore does not respond to water arriving the same day, and nothing limits how far water travels in a day.
 
+## Layered step: `step_layered_bucket_model`
+
+The subsurface step with the root zone kept as a stack of soil layers. The state is `(L, rows, cols)`, layer 0 at the surface. Each layer of each cell has its own plant store, free store and Campbell curve, held in a `SoilColumn` (`SoilLayers.compute_column(root_depth)`: SLGA's layers cut at the root depth). In one day:
+
+1. **Infiltration.** As the subsurface step, with the room of the whole column and the limit L from the top layer's Ks. What infiltrates fills the layers from the top, each to saturation before the next.
+2. **Drainage.** For each layer, from its free water F after infiltration, at K(θ) for θ = θfc + F / thickness:
+   - lateral flow = min(m × K(θ) × g × slope × thickness / cell size × 86400, F);
+   - downward flow into the layer below = min(K(θ) × g × 86400, F − lateral flow, the room the layer below has after its own losses). This is gravity drainage under a unit gradient;
+   - from the bottom layer, PERCOLATION = min(K(θ) × g × p × 86400, F − lateral flow), which leaves the model.
+3. **Cascade.** The column's excess and the sum of its layers' lateral flow cascade as in the subsurface step. What a cell takes in (INFLOW) is shared among its layers in proportion to the room each has.
+4. **Evapotranspiration.** Layer l takes min(D × r_l × f_l^s, its content), where f_l is the layer's plant-store fullness and r_l the share of the roots in it. The shares are exponential with depth, e-folding at `root_scale` (`compute_root_fractions`); an infinite scale shares by thickness. A dry layer's share is not taken up by the others.
+
+Balance per column: new − old = infiltration + inflow − lateral flow − percolation − evaporation, summed over the layers. Flow between layers is in no flux. The fluxes are column totals on `SubsurfaceBucketFlux`.
+
+Parameters: `LayeredBucketParams`, the subsurface step's five plus `root_scale` (m, default infinity).
+
+With one layer the step is `step_subsurface_bucket_model` exactly: its test compares the two bit for bit over 120 days at Tarrawarra (`SoilColumn.from_hydraulics` gives the one-layer column).
+
+Limits of this version:
+
+- Water moves down only. There is no capillary rise and no redistribution of the plant store between layers: a layer below field capacity passes nothing down.
+- `run_model`, the run stores, the service and the visualiser do not carry layers. A layered run is read through `run_layered_model_at_cells`, which keeps `(T, L, K)` at chosen cells, and `compute_layer_water_content` or `compute_interval_water_content` for the content over a layer or a probe's depth interval.
+- One root depth per run; a root-depth field is not supported.
+- Scores at depth are poor: see [Calibration](calibration.md#layered-step).
+
 ## Cascade order
 
 `cascade_downhill` processes the groups of `TerrainDerivatives.flow_levels` in turn, all cells of a group at once. Every cell that drains into a cell lies in an earlier group, so arrivals are complete before a cell is processed. The result is the same as visiting cells one at a time in flow order. The only difference is the order in which arrivals at a cell are summed, which changes results in the last bits of a float64. The test of `cascade_downhill` compares it with a one-cell-at-a-time reference.
@@ -80,4 +105,4 @@ These act through `ModelInputs` and apply to all three steps.
 
 ## Not represented
 
-Energy balance, plant growth, nutrients, interception, snow, vertical flow between soil layers, capillary rise, a water table, flow divided among several neighbours, channels, travel time within a day, sub-daily rainfall other than through `rain_hours`, and management.
+Energy balance, plant growth, nutrients, interception, snow, vertical flow between soil layers other than the layered step's downward drainage, capillary rise, a water table, flow divided among several neighbours, channels, travel time within a day, sub-daily rainfall other than through `rain_hours`, and management.

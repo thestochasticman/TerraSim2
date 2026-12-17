@@ -1,7 +1,7 @@
 # Evaluation
 
 <!-- nav -->
-← [Observations](observations.md) · [Index](README.md) · [Ingest](ingest.md) →
+← [Observations](observations.md) · [Index](README.md) · [Calibration](calibration.md) →
 <!-- /nav -->
 
 This page records how the subsurface step's settings were chosen at five sites and the scores obtained. Read the provenance and limitations first.
@@ -9,6 +9,7 @@ This page records how the subsurface step's settings were chosen at five sites a
 ## Provenance
 
 - The settings and scores below were produced between 7 and 8 November 2026 by scripts that are not in the repository. They cannot be reproduced from the repository alone.
+- On 7 December 2026 the Tarrawarra, Esdale and MRI rows were reproduced by `calibration/`, which now holds the procedure in the repository and adds a held-out test: see [Calibration](calibration.md).
 - On 11 November 2026 the Tarrawarra row was reproduced with the code at `4f45710` (bias +0.001, RMSE 0.060, r 0.772, NSE 0.588, KGE 0.732). The other rows have not been re-run since they were recorded.
 - The per-site figures in `docs/figures/` were drawn by the same out-of-repository scripts. Their headers use the earlier parameter names: "leak fraction" for `percolation_fraction` and "aspect exponent" for `aspect_strength`.
 

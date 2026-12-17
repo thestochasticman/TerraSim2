@@ -7,3 +7,5 @@ app/api/.tests_cache.json
 .gadi/
 gadi/.tests_cache.json
 oznet/.tests_cache.json
+.calibration/
+calibration/.tests_cache.json
