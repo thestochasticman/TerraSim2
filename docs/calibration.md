@@ -220,7 +220,9 @@ How to read it:
 - **The surface probes follow the record more closely at every station.** Their r rises by 0.08 to 0.10 at the median. The wet bias there barely moves, so it is not a matter of dynamics.
 - **0.30–0.60 m improves in timing and error**, and stays about 0.04 too dry.
 - **0.60–0.90 m gets worse.** It becomes 0.03 too dry and its r falls. Capillary rise takes more from the deepest layer than the record supports, and nothing rises into it from below the root zone.
-- **Treat it as an optional setting.** The default stays 0. The multiplier was tried at 1 only.
+- **The deep layers' loss is Yanco's.** Outside Yanco the 0.60–0.90 m probes improve too (bias −0.007 to −0.013, r 0.51 to 0.64, higher at 16 of 24 stations). At Yanco they go from +0.017 to −0.077 in bias and from 0.50 to 0.28 in r: the modelled layer dries and does not refill, and the probes stay wet.
+- **A weaker multiplier does not repair Yanco.** The 13 Yanco stations were run again with 0.01 and 0.1 (33 service units). Medians for a multiplier of 0, 0.01, 0.1 and 1: held-out KGE 0.720, 0.723, 0.728, 0.712; r at 0.60–0.90 m without offsets 0.50, 0.43, 0.30, 0.28; r at 0–0.05 m 0.73, 0.73, 0.77, 0.80. Any exchange with the deepest layer costs timing there, and the surface gains only at the larger values. Chosen from all four, seven stations keep 0.
+- **Treat it as an optional setting.** The default stays 0. Outside Yanco only 0 and 1 were tried.
 - **K5 was not scored**, as above.
 
 ## Limitations
