@@ -36,6 +36,13 @@ class LayeredBucketParams:
         How deep evaporation dries the soil below wilting point, towards
         air-dry (``compute_dry_capacity``). 0, the default, stops every
         layer at wilting point. Non-negative.
+    redistribution_multiplier : float, dimensionless
+        Times the matrix conductivity at which water moves between
+        adjacent layers at any content, by Darcy's law on their matric
+        potentials and gravity (``redistribute_layer_water``): slow
+        drainage below field capacity and capillary rise. 0, the
+        default, moves nothing between layers below field capacity.
+        Non-negative.
     """
 
     stress_exponent: float = 1.0
@@ -45,6 +52,7 @@ class LayeredBucketParams:
     aspect_strength: float = 0.0
     root_scale: float = math.inf
     evaporation_depth: float = 0.0
+    redistribution_multiplier: float = 0.0
 
     def __post_init__(self):
         if not self.stress_exponent > 0:
@@ -61,6 +69,8 @@ class LayeredBucketParams:
             raise ValueError(f"root_scale must be positive, got {self.root_scale}")
         if not self.evaporation_depth >= 0:
             raise ValueError(f"evaporation_depth must be non-negative, got {self.evaporation_depth}")
+        if not self.redistribution_multiplier >= 0:
+            raise ValueError(f"redistribution_multiplier must be non-negative, got {self.redistribution_multiplier}")
 
 
 def t():
@@ -69,7 +79,8 @@ def t():
     assert (p.stress_exponent, p.percolation_fraction, p.rain_hours, p.lateral_multiplier, p.aspect_strength) == (1.0, 0.0, 24.0, 1.0, 0.0)
     assert p.root_scale == math.inf and LayeredBucketParams(root_scale=0.15).root_scale == 0.15
     assert p.evaporation_depth == 0.0 and LayeredBucketParams(evaporation_depth=0.1).evaporation_depth == 0.1
-    for bad in (dict(stress_exponent=0.0), dict(percolation_fraction=1.5), dict(rain_hours=0.0), dict(lateral_multiplier=0.0), dict(aspect_strength=-0.5), dict(root_scale=0.0), dict(evaporation_depth=-0.1)):
+    assert p.redistribution_multiplier == 0.0 and LayeredBucketParams(redistribution_multiplier=0.5).redistribution_multiplier == 0.5
+    for bad in (dict(redistribution_multiplier=-1.0), dict(stress_exponent=0.0), dict(percolation_fraction=1.5), dict(rain_hours=0.0), dict(lateral_multiplier=0.0), dict(aspect_strength=-0.5), dict(root_scale=0.0), dict(evaporation_depth=-0.1)):
         try:
             LayeredBucketParams(**bad)
         except ValueError:

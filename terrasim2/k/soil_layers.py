@@ -172,7 +172,8 @@ class SoilLayers:
         this keeps each layer: its thickness within the root depth, its
         plant store (the stored available fraction times that thickness),
         and from its own Campbell curve the saturated conductivity
-        (eq. 6.34) and the contents at field capacity and wilting point.
+        (eq. 6.34), the contents at field capacity and wilting point, and
+        the air-entry potential.
         The capacities sum to ``compute_capacity(root_depth)``.
 
         Parameters
@@ -196,11 +197,11 @@ class SoilLayers:
         reached = np.flatnonzero(thickness > 0)
         bounds = np.concatenate([[0.0], np.cumsum(thickness[reached])])
         shape = (reached.size, *self.shape)
-        capacity, k_sat, b, theta_s, theta_fc, theta_wp = (np.full(shape, np.nan) for _ in range(6))
+        capacity, k_sat, b, theta_s, theta_fc, theta_wp, psi_e = (np.full(shape, np.nan) for _ in range(7))
         for i, layer in enumerate(reached):
             curve = self.campbell[:, layer]
             known = np.isfinite(curve).all(axis=0)
-            per_tile = np.full((5, self.n_tiles), np.nan)
+            per_tile = np.full((6, self.n_tiles), np.nan)
             if np.any(known):
                 params = CampbellParams(curve[0, known], curve[1, known], curve[2, known])
                 per_tile[0, known] = estimate_saturated_conductivity(params.theta_s, params.psi_e, params.b)
@@ -208,9 +209,10 @@ class SoilLayers:
                 per_tile[2, known] = params.theta_s
                 per_tile[3, known] = compute_campbell_water_content(self.conventions.field_capacity_suction, params)
                 per_tile[4, known] = compute_campbell_water_content(self.conventions.wilting_point_suction, params)
-            k_sat[i], b[i], theta_s[i], theta_fc[i], theta_wp[i] = (self.cell_map.spread_to_cells(row) for row in per_tile)
+                per_tile[5, known] = params.psi_e
+            k_sat[i], b[i], theta_s[i], theta_fc[i], theta_wp[i], psi_e[i] = (self.cell_map.spread_to_cells(row) for row in per_tile)
             capacity[i] = self.cell_map.spread_to_cells(self.available_fraction[layer]) * thickness[layer] * 1000.0
-        return SoilColumn(bounds, capacity, k_sat, b, theta_s, theta_fc, theta_wp)
+        return SoilColumn(bounds, capacity, k_sat, b, theta_s, theta_fc, theta_wp, psi_e)
 
     def get_texture_on_cells(self, layer: int) -> np.ndarray:
         """One layer's textural class laid out over the cells.
@@ -345,13 +347,14 @@ def t5():
 
 def t6():
     """A column to 0.5 m keeps three layers, the last cut to 0.2 m; its capacities sum to compute_capacity; each layer
-    reads its own curve; one layer alone equals compute_hydraulics at that depth; no curve or a depth past the soil is refused."""
+    reads its own curve, air entry included; one layer alone equals compute_hydraulics at that depth; no curve or a depth past the soil is refused."""
     layers = _fixture(with_curve=True)
     column = layers.compute_column(0.5)
     assert column.n_layers == 3 and np.allclose(column.bounds, [0.0, 0.1, 0.3, 0.5]) and column.shape == (2, 3)
     assert np.allclose(column.capacity.sum(axis=0), layers.compute_capacity(0.5))
     assert np.allclose(column.capacity[:, 0, 0], [0.035 * 100.0, 0.035 * 200.0, 0.148 * 200.0])
     assert np.allclose(column.theta_s[:, 0, 0], [0.37, 0.37, 0.50]) and np.allclose(column.b[:, 0, 2], 4.55)
+    assert np.allclose(column.psi_e[:, 0, 0], [-0.73, -0.73, -3.73]) and np.allclose(column.psi_e[:, 0, 2], -1.12), "each layer keeps its air-entry potential"
     assert column.theta_fc[2, 0, 0] > column.theta_fc[0, 0, 0], "clay under sand holds more at field capacity"
     shallow, single = layers.compute_column(0.1), layers.compute_hydraulics(0.1)
     for name in ("capacity", "k_sat", "b", "theta_s", "theta_fc", "theta_wp"):

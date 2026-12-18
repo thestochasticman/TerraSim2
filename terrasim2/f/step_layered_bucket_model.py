@@ -4,6 +4,7 @@ from terrasim2.f.cascade_downhill import cascade_downhill
 from terrasim2.f.compute_campbell_conductivity import compute_campbell_conductivity
 from terrasim2.f.compute_dry_capacity import compute_dry_capacity
 from terrasim2.f.compute_root_fractions import compute_root_fractions
+from terrasim2.f.redistribute_layer_water import redistribute_layer_water
 from terrasim2.k.layered_bucket_params import LayeredBucketParams
 from terrasim2.k.soil_column import SoilColumn
 from terrasim2.k.subsurface_bucket_flux import SubsurfaceBucketFlux
@@ -48,7 +49,13 @@ def step_layered_bucket_model(
     3. Excess and the column's lateral flow cascade from the ridges down,
        as in the subsurface step. What a cell takes in is shared among
        its layers in proportion to the room each has.
-    4. Evaporation takes from each layer its share of the demand times
+    4. With a ``redistribution_multiplier``, water moves between adjacent
+       layers at whatever content they hold, by Darcy's law on their
+       matric potentials and gravity (``redistribute_layer_water``):
+       slow drainage below field capacity, and capillary rise into a
+       drier layer above. Without one this is skipped and a layer below
+       field capacity passes nothing on.
+    5. Evaporation takes from each layer its share of the demand times
        ``(the layer's plant fullness) ** stress_exponent``, capped at
        what the layer holds. The shares are the roots' by depth
        (``compute_root_fractions`` with ``root_scale``); the demand is
@@ -62,7 +69,8 @@ def step_layered_bucket_model(
 
     Per column, ``new - old == infiltration + inflow - subsurface lateral
     flow - percolation - evaporation``, summed over the layers; drainage
-    between layers moves water within the column and is in no flux.
+    and redistribution between layers move water within the column and
+    are in no flux.
 
     Parameters
     ----------
@@ -72,7 +80,8 @@ def step_layered_bucket_model(
         point; down to minus the layer's dry store within
         ``evaporation_depth``. Layer 0 at the surface.
     soil_column : SoilColumn
-        L layers on the terrain.
+        L layers on the terrain; with ``psi_e`` when
+        ``redistribution_multiplier`` is not 0.
     rain : ndarray (rows, cols), millimetres (mm)
         Rain arriving during the day, non-negative.
     pet : ndarray (rows, cols), millimetres (mm)
@@ -138,6 +147,8 @@ def step_layered_bucket_model(
         with np.errstate(divide="ignore", invalid="ignore"):
             share = np.where(room > 0, layer_room / room, 0.0)
         total = total + inflow * share
+    if params.redistribution_multiplier > 0 and n_layers > 1:
+        total = redistribute_layer_water(total, soil_column, params.redistribution_multiplier)
 
     plant = np.minimum(total, capacity)
     if params.evaporation_depth > 0:
@@ -179,7 +190,7 @@ def _derivatives(elevation, cell_size=10.0) -> TerrainDerivatives:
 def _column(shape=(1, 1), k_sat=7.2e-4) -> SoilColumn:
     """Two layers of one sandy-loam-like soil: 0.1 m over 0.2 m, plant stores 15 and 30 mm, free stores 20 and 40 mm."""
     full = lambda top, bottom: np.stack([np.full(shape, top, dtype=float), np.full(shape, bottom, dtype=float)])  # noqa: E731
-    return SoilColumn([0.0, 0.1, 0.3], full(15.0, 30.0), full(k_sat, k_sat), full(3.0, 3.0), full(0.45, 0.45), full(0.25, 0.25), full(0.10, 0.10))
+    return SoilColumn([0.0, 0.1, 0.3], full(15.0, 30.0), full(k_sat, k_sat), full(3.0, 3.0), full(0.45, 0.45), full(0.25, 0.25), full(0.10, 0.10), full(-1.7, -1.7))
 
 
 def t1():
@@ -317,6 +328,37 @@ def t6():
     assert np.allclose(off[:, 0, 0], [0.0, 26.0])
 
 
+def t7():
+    """With a redistribution multiplier water moves between layers below field capacity: up into a dry top from a
+    wet bottom, down from a wet top into a dry bottom, by redistribute_layer_water's amount after the day's
+    drainage; no flux records it and the column's total holds; evaporation then reads the moved state; without
+    the multiplier nothing moves; one layer is unchanged by it."""
+    column = _column()
+    d = _derivatives([[0.0]])
+    dry = np.zeros((1, 1))
+    on = LayeredBucketParams(redistribution_multiplier=1.0)
+    wet_below = np.array([[[1.0]], [[30.0]]])
+    risen, f = step_layered_bucket_model(wet_below, column, dry, dry, d, on)
+    assert risen[0, 0, 0] > 1.0 and abs(risen.sum() - wet_below.sum()) < 1e-12 and not f.any()
+    assert np.array_equal(risen, redistribute_layer_water(wet_below, column, 1.0))
+    still, _ = step_layered_bucket_model(wet_below, column, dry, dry, d, LayeredBucketParams())
+    assert np.array_equal(still, wet_below)
+    wet_above = np.array([[[15.0]], [[2.0]]])
+    sunk, f = step_layered_bucket_model(wet_above, column, dry, dry, d, on)
+    assert sunk[1, 0, 0] > 2.0 and abs(sunk.sum() - wet_above.sum()) < 1e-12
+    pet = np.full((1, 1), 6.0)
+    dried, f = step_layered_bucket_model(wet_below, column, dry, pet, d, on)
+    assert np.isclose(f[F.EVAPORATION][0, 0], 2.0 * risen[0, 0, 0] / 15.0 + 4.0 * risen[1, 0, 0] / 30.0)
+    assert abs(wet_below.sum() - dried.sum() - f[F.EVAPORATION][0, 0]) < 1e-12
+    rained, f = step_layered_bucket_model(column.capacity.copy(), column, np.full((1, 1), 10.0), dry, d, on)
+    assert np.isclose(rained.sum(), column.capacity.sum() + 10.0) and (rained <= column.total_capacity).all()
+    single = SoilColumn([0.0, 0.3], np.full((1, 1, 1), 45.0), np.full((1, 1, 1), 7.2e-4), np.full((1, 1, 1), 3.0), np.full((1, 1, 1), 0.45), np.full((1, 1, 1), 0.25), np.full((1, 1, 1), 0.10))
+    state = np.full((1, 1, 1), 50.0)
+    a, fa = step_layered_bucket_model(state, single, dry, pet, d, on)
+    b, fb = step_layered_bucket_model(state, single, dry, pet, d, LayeredBucketParams())
+    assert np.array_equal(a, b) and np.array_equal(fa, fb)
+
+
 def t():
     t1()
     t2()
@@ -324,3 +366,4 @@ def t():
     t4()
     t5()
     t6()
+    t7()

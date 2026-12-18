@@ -77,7 +77,7 @@ What the results say:
 
 - **Target.** `lookup_site_target(stub, layered=True)` gives a 1.0 m root depth and every probe depth within it, not averaged: MRI 0.05–0.15, 0.25–0.35, 0.45–0.55 and 0.75–0.85 m; Llara nine probes from 0.05–0.15 to 0.85–0.95 m; SASMAS Stanley 0–0.3, 0–0.6 and 0–0.9 m. Tarrawarra and Esdale have no layered target.
 - **Reading.** `run_layered_configuration` reads the run at each observation over the observation's own depth interval (`compute_interval_water_content`). Every layer starts at the first survey date's mean content.
-- **Grid.** `root_scale` joins the grid as a value that is not a `RunRequest` field. Use a large finite value such as 100 for even roots; infinity cannot be written to `report.json`. The report adds the in-sample choice's scores per depth (`score_by_layer`). Results go to `<stub>_layered`.
+- **Grid.** `root_scale` joins the grid as a value that is not a `RunRequest` field (so may `evaporation_depth` and `redistribution_multiplier`). Use a large finite value such as 100 for even roots; infinity cannot be written to `report.json`. The report adds the in-sample choice's scores per depth (`score_by_layer`). Results go to `<stub>_layered`.
 
 ```
 python -m calibration.f.calibrate_site llara --step layered --set percolation_fraction=0,0.01,0.05,0.2,1 \

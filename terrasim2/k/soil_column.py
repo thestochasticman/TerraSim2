@@ -28,12 +28,17 @@ class SoilColumn:
     theta_s, theta_fc, theta_wp : array_like, m3 m-3
         Shape (L, rows, cols): the contents at saturation, field capacity
         and wilting point.
+    psi_e : array_like or None, J kg-1
+        Shape (L, rows, cols): Campbell's air-entry potential, negative.
+        Optional; only what reads a layer's matric potential needs it
+        (``redistribute_layer_water``).
 
     Attributes
     ----------
     bounds : ndarray (L + 1,), m
     thickness : ndarray (L,), m
     capacity, k_sat, b, theta_s, theta_fc, theta_wp : ndarray (L, rows, cols)
+    psi_e : ndarray (L, rows, cols) or None, J kg-1
     n_layers : int, dimensionless
     shape : tuple[int, int], the terrain's ``(rows, cols)``
     root_depth : float, m, the last bound
@@ -54,6 +59,7 @@ class SoilColumn:
         theta_s: npt.ArrayLike,
         theta_fc: npt.ArrayLike,
         theta_wp: npt.ArrayLike,
+        psi_e: npt.ArrayLike | None = None,
     ):
         self.bounds = np.asarray(bounds, dtype=np.float64)
         if self.bounds.ndim != 1 or self.bounds.size < 2 or self.bounds[0] != 0 or np.any(np.diff(self.bounds) <= 0):
@@ -66,6 +72,9 @@ class SoilColumn:
             if arr.shape != self.capacity.shape:
                 raise ValueError(f"{name} must have the capacity's shape {self.capacity.shape}, got {arr.shape}")
             setattr(self, name, arr)
+        self.psi_e = None if psi_e is None else np.asarray(psi_e, dtype=np.float64)
+        if self.psi_e is not None and self.psi_e.shape != self.capacity.shape:
+            raise ValueError(f"psi_e must have the capacity's shape {self.capacity.shape}, got {self.psi_e.shape}")
 
     @property
     def n_layers(self) -> int:
@@ -131,6 +140,7 @@ def t2():
         lambda: SoilColumn(**{**good, "bounds": [0.1, 0.2]}),
         lambda: SoilColumn(**{**good, "bounds": [0.0, 0.1, 0.3]}),
         lambda: SoilColumn(**{**good, "b": np.ones((1, 2, 3))}),
+        lambda: SoilColumn(**good, psi_e=-np.ones((1, 2, 3))),
     ):
         try:
             attempt()
@@ -138,6 +148,7 @@ def t2():
             pass
         else:
             raise AssertionError("expected ValueError")
+    assert column.psi_e is None and np.array_equal(SoilColumn(**good, psi_e=-np.ones((1, 2, 2))).psi_e, -np.ones((1, 2, 2)))
 
 
 def t():

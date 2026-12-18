@@ -12,7 +12,7 @@ from terrasim2.k.layered_bucket_params import LayeredBucketParams
 from terrasim2.k.site_observations import SiteObservations
 
 
-def run_layered_configuration(request: RunRequest, observations: SiteObservations, inputs_folder: Path, root_scale: float = math.inf, evaporation_depth: float = 0.0) -> np.ndarray:
+def run_layered_configuration(request: RunRequest, observations: SiteObservations, inputs_folder: Path, root_scale: float = math.inf, evaporation_depth: float = 0.0, redistribution_multiplier: float = 0.0) -> np.ndarray:
     """Run one configuration of the layered step at a site and read it at every observation, over the observation's own depths.
 
     The counterpart of ``run_configuration`` for the layered step. The
@@ -36,6 +36,8 @@ def run_layered_configuration(request: RunRequest, observations: SiteObservation
         ``LayeredBucketParams.root_scale``.
     evaporation_depth : float, m
         ``LayeredBucketParams.evaporation_depth``.
+    redistribution_multiplier : float, dimensionless
+        ``LayeredBucketParams.redistribution_multiplier``.
 
     Returns
     -------
@@ -62,6 +64,7 @@ def run_layered_configuration(request: RunRequest, observations: SiteObservation
         aspect_strength=request.aspect_strength,
         root_scale=root_scale,
         evaporation_depth=evaporation_depth,
+        redistribution_multiplier=redistribution_multiplier,
     )
     n_cols = inputs.grid.shape[1]
     flat = np.unique(observations.row * n_cols + observations.col)
@@ -109,6 +112,8 @@ def t():
     assert deep[0] != deep[3], "and the surface changes over fifteen days"
     drying = run_layered_configuration(RunRequest(stub="example", root_depth=0.9), obs, example, root_scale=0.2, evaporation_depth=0.1)
     assert drying[0] < deep[0] and drying[3] < deep[3], "an evaporation depth dries the surface further"
+    moving = run_layered_configuration(RunRequest(stub="example", root_depth=0.9), obs, example, root_scale=0.2, redistribution_multiplier=1.0)
+    assert np.isfinite(moving[[0, 1, 3]]).all() and not np.allclose(moving[[0, 1, 3]], deep[[0, 1, 3]]), "redistribution between layers changes what the probes read"
     try:
         run_layered_configuration(RunRequest(stub="example", tree_root_depth=1.0), obs, example)
     except ValueError as err:

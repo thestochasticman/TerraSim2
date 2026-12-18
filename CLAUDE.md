@@ -73,7 +73,7 @@ TerraSim2/
 │   │   ├── tile_series.py           # one variable's daily values, one column per tile; source-agnostic
 │   │   ├── bucket_model_params.py   # frozen dataclass of the bucket step's tunables (stress_exponent)
 │   │   ├── subsurface_bucket_params.py # frozen dataclass: stress_exponent, percolation_fraction (0 = impermeable base), rain_hours (sets the day's infiltration limit), lateral_multiplier (anisotropy of the downslope drainage; 1 = matrix), aspect_strength (demand follows solar_ratio to this power; 0 = off)
-│   │   ├── layered_bucket_params.py # frozen dataclass: the subsurface step's five tunables plus root_scale (m, e-folding depth of root density; infinity = even)
+│   │   ├── layered_bucket_params.py # frozen dataclass: the subsurface step's five tunables plus root_scale (m, e-folding depth of root density; infinity = even), evaporation_depth (m, how deep the soil dries past wilting point; 0 = off) and redistribution_multiplier (times the matrix conductivity for Darcy flow between layers at any content; 0 = off)
 │   │   ├── bucket_flux.py           # IntEnum: INFILTRATION=0, RUNOFF=1, EVAPORATION=2; axis-0 index of the bucket step's flux array
 │   │   ├── routed_bucket_flux.py    # IntEnum: INFILTRATION=0, INFLOW=1, SURFACE_FLOW=2, RUNOFF=3, EVAPORATION=4; the routed step's flux axis
 │   │   ├── subsurface_bucket_flux.py # IntEnum: INFILTRATION, INFLOW, SURFACE_FLOW, SUBSURFACE_LATERAL_FLOW, PERCOLATION, RUNOFF, EVAPORATION; the subsurface step's flux axis
@@ -87,7 +87,7 @@ TerraSim2/
 │   │   ├── van_genuchten_params.py  # frozen dataclass of van Genuchten's curve: theta_s, theta_r, alpha, n; m = 1 - 1/n (book eq. 5.29)
 │   │   ├── soil_layers.py           # a layered soil per tile of a coarse soil source: CellToTileMap, layer bounds, available fraction, texture and Campbell curve per layer, and the SoilConventions the fraction was read at; compute_capacity(root depth) -> mm per cell, compute_hydraulics(root depth) -> SoilHydraulics, compute_column(root depth) -> SoilColumn
 │   │   ├── soil_hydraulics.py       # each cell's soil over the root depth as arrays: capacity always; k_sat, b, theta_s, theta_fc, theta_wp when a curve is known; require_conductivity(); free_capacity = (theta_s - theta_fc) x root depth, mm
-│   │   ├── soil_column.py           # each cell's soil as the stack of layers the roots reach: bounds, and per layer capacity, k_sat, b, theta_s, theta_fc, theta_wp (L, rows, cols); thickness, free_capacity, total_capacity; from_hydraulics() -> the one-layer column of a SoilHydraulics
+│   │   ├── soil_column.py           # each cell's soil as the stack of layers the roots reach: bounds, and per layer capacity, k_sat, b, theta_s, theta_fc, theta_wp (L, rows, cols) and optionally psi_e; thickness, free_capacity, total_capacity; from_hydraulics() -> the one-layer column of a SoilHydraulics
 │   │   ├── vegetation_thresholds.py # frozen dataclass: tree_low_min, tree_amplitude_max, the NDVI rule that tells trees from grass
 │   │   ├── vegetation_map.py        # what grows on each cell: class_index (0 grass, 1 tree, -1 unknown) and the NDVI low, median, high it came from; FORMAT_VERSION; compute_fraction(class), compute_root_depth(depth per class, unknown depth) -> field, compute_crop_coefficient() -> Kc per cell from the low
 │   │   ├── site_observations.py     # point measurements of volumetric water content on a grid's cells: dates, row, col, station, depth interval, vwc, n; FORMAT_VERSION; select_day, select_layer
@@ -98,11 +98,12 @@ TerraSim2/
 │       ├── step_bucket_model.py     # one day of closed per-cell buckets: infiltrate, overflow, evaporate; no lateral flow
 │       ├── step_routed_bucket_model.py # one day of buckets whose overflow cascades downhill within the day (cascade_downhill), recorded as SURFACE_FLOW; only outlets shed runoff
 │       ├── step_subsurface_bucket_model.py # buckets with a free store between field capacity and saturation that drains downslope by Darcy at the Campbell conductivity of its content and percolates down by percolation_fraction; rain infiltrates up to K_s g rain_hours; surface excess and subsurface flow cascade downhill (cascade_downhill); what a cell passes on over the surface is recorded as SURFACE_FLOW
-│       ├── step_layered_bucket_model.py # the subsurface step with the root zone as a stack of layers, state (L, rows, cols): rain fills from the top, each layer's free store drains downslope by its thickness and down into the layer below at K(theta) g, the bottom percolates by percolation_fraction, inflow is shared by room, evaporation by root share; one layer is step_subsurface_bucket_model exactly; fluxes are column totals on SubsurfaceBucketFlux
+│       ├── step_layered_bucket_model.py # the subsurface step with the root zone as a stack of layers, state (L, rows, cols): rain fills from the top, each layer's free store drains downslope by its thickness and down into the layer below at K(theta) g, the bottom percolates by percolation_fraction, inflow is shared by room, evaporation by root share; with a redistribution_multiplier, redistribute_layer_water then moves water between layers below field capacity too; one layer is step_subsurface_bucket_model exactly; fluxes are column totals on SubsurfaceBucketFlux
 │       ├── run_model.py             # (step, ModelInputs, params, folder=None, store_params) -> RunResult; one SoilHydraulics and one TerrainDerivatives per run; in memory, or blocks into a zarr store with flux_names in its attrs
 │       ├── run_model_at_cells.py    # (step, ModelInputs, params, row, col) -> moisture (T, K) at chosen cells only; the same run as run_model, memory independent of the grid
 │       ├── run_layered_model_at_cells.py # (ModelInputs, SoilColumn, moisture (L, rows, cols), LayeredBucketParams, row, col) -> moisture (T, L, K); how a layered run is read until the stores carry layers
 │       ├── compute_layer_water_content.py # (moisture (.., L, rows, cols) mm, SoilColumn) -> theta m3/m3 per layer: theta_wp + moisture / thickness
+│       ├── redistribute_layer_water.py  # (water (L, rows, cols) mm, SoilColumn with psi_e, multiplier) -> the water after a day of Darcy flow between adjacent layers on matric potential and gravity, geometric-mean conductivity, bounded by the amount that levels each pair; drainage below field capacity and capillary rise; column totals unchanged
 │       ├── compute_root_fractions.py    # (bounds, root_scale) -> the share of the roots in each layer, exponential with depth; even when the scale is infinite
 │       ├── create_run_store.py      # empty zarr group: moisture (T, rows, cols), fluxes (T, n, rows, cols), attrs dates/complete/flux_names/meta
 │       ├── write_run_block.py       # write n consecutive days into the store
@@ -242,13 +243,13 @@ TerraSim2/
 │   ├── tests.py
 │   ├── k/
 │   │   ├── scoring_target.py    # frozen dataclass: stub, root_depth, the observation layers scored, average_layers (one mean per station-day, complete days only); to_dict, from_dict
-│   │   └── parameter_grid.py    # candidate values per RunRequest field; list_configurations() -> every combination as a dict; LAYERED_FIELDS (root_scale) may be gridded too, split_configuration separates them from the request's
+│   │   └── parameter_grid.py    # candidate values per RunRequest field; list_configurations() -> every combination as a dict; LAYERED_FIELDS (root_scale, evaporation_depth, redistribution_multiplier) may be gridded too, split_configuration separates them from the request's
 │   └── f/
 │       ├── lookup_site_target.py       # stub -> ScoringTarget; SITE_TARGETS records how docs/evaluation.md scored the five sites; with layered=True, LAYERED_SITE_TARGETS: a 1 m root zone and every probe depth in it, each on its own (mri, llara, sasmas_stanley); any oznet_<code> has both: 0-0.3 m for one store, the probes to 0.9 m for the layered step
 │       ├── select_observations.py      # (SiteObservations, ScoringTarget) -> the observations scored, layers averaged per station-day when asked
 │       ├── compute_initial_moisture.py # (observations, SoilHydraulics) -> start state mm: every cell at the first survey date's mean content, between empty and saturated
 │       ├── run_configuration.py        # (RunRequest, observations, model_inputs folder) -> modelled content per observation, via run_model_at_cells
-│       ├── run_layered_configuration.py # (RunRequest, observations, model_inputs folder, root_scale) -> the layered step's content per observation over the observation's own depth interval
+│       ├── run_layered_configuration.py # (RunRequest, observations, model_inputs folder, root_scale, evaporation_depth, redistribution_multiplier) -> the layered step's content per observation over the observation's own depth interval
 │       ├── score_by_layer.py           # (observations, modelled) -> score_configuration's scores per depth interval, shallowest first
 │       ├── score_configuration.py      # (observations, modelled) -> score_pairs' scores plus within_date_r (pattern in space) and per_station_r (timing), means over groups with enough pairs
 │       ├── compute_objective_value.py  # (scores, objective) -> one number, larger better; OBJECTIVES; NaN ranks last

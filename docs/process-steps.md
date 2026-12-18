@@ -77,17 +77,20 @@ The subsurface step with the root zone kept as a stack of soil layers. The state
    - downward flow into the layer below = min(K(θ) × g × 86400, F − lateral flow, the room the layer below has after its own losses). This is gravity drainage under a unit gradient;
    - from the bottom layer, PERCOLATION = min(K(θ) × g × p × 86400, F − lateral flow), which leaves the model.
 3. **Cascade.** The column's excess and the sum of its layers' lateral flow cascade as in the subsurface step. What a cell takes in (INFLOW) is shared among its layers in proportion to the room each has.
-4. **Evapotranspiration.** Layer l takes min(D × r_l × f_l^s, its content), where f_l is the layer's plant-store fullness and r_l the share of the roots in it. The shares are exponential with depth, e-folding at `root_scale` (`compute_root_fractions`); an infinite scale shares by thickness. A dry layer's share is not taken up by the others.
+4. **Redistribution** (only with a `redistribution_multiplier` above 0). `redistribute_layer_water` moves water between each pair of adjacent layers at whatever content they hold, by Darcy's law between the layers' middles: flux down = K × ((ψ_upper − ψ_lower) / dz + g), with ψ = ψe (θ/θs)^−b from each layer's own Campbell curve, K the multiplier times the geometric mean of the two layers' K(θ), and dz the distance between the middles. A negative flux is capillary rise. A day of that flux is bounded by the amount that would level the pair, w_level, which is estimated in content, where it is nearly linear (exact for two layers of one soil): w = w_level × (1 − exp(−w_darcy / w_level)). It is then capped at what the giving layer holds above wilting point and the room the receiving layer has. The pairs are taken from the top down. Nothing crosses the surface or the base, so no flux records it.
+5. **Evapotranspiration.** Layer l takes min(D × r_l × f_l^s, its content), where f_l is the layer's plant-store fullness and r_l the share of the roots in it. The shares are exponential with depth, e-folding at `root_scale` (`compute_root_fractions`); an infinite scale shares by thickness. A dry layer's share is not taken up by the others.
 
 Balance per column: new − old = infiltration + inflow − lateral flow − percolation − evaporation, summed over the layers. Flow between layers is in no flux. The fluxes are column totals on `SubsurfaceBucketFlux`.
 
-Parameters: `LayeredBucketParams`, the subsurface step's five plus `root_scale` (m, default infinity).
+Parameters: `LayeredBucketParams`, the subsurface step's five plus `root_scale` (m, default infinity), `evaporation_depth` (m, default 0: no layer dries past wilting point) and `redistribution_multiplier` (default 0: step 4 is skipped).
 
 With one layer the step is `step_subsurface_bucket_model` exactly: its test compares the two bit for bit over 120 days at Tarrawarra (`SoilColumn.from_hydraulics` gives the one-layer column).
 
 Limits of this version:
 
-- Water moves down only. There is no capillary rise and no redistribution of the plant store between layers: a layer below field capacity passes nothing down.
+- By default water moves down only: no capillary rise and no redistribution of the plant store between layers, so a layer below field capacity passes nothing down. `redistribution_multiplier` turns both on. It is an experiment: tried at eight OzNet stations at the settings chosen without it, not calibrated.
+- With redistribution the free store's gravity drainage (step 2) and the Darcy exchange (step 4) both act on a layer that stays above field capacity, so gravity is counted twice there for that day.
+- The bottom layer still loses water only from its free store, so water that redistribution carries down stays in the root zone below field capacity.
 - `run_model`, the run stores, the service and the visualiser do not carry layers. A layered run is read through `run_layered_model_at_cells`, which keeps `(T, L, K)` at chosen cells, and `compute_layer_water_content` or `compute_interval_water_content` for the content over a layer or a probe's depth interval.
 - One root depth per run; a root-depth field is not supported.
 - Scores at depth are poor: see [Calibration](calibration.md#layered-step).
