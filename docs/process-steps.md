@@ -88,7 +88,7 @@ With one layer the step is `step_subsurface_bucket_model` exactly: its test comp
 
 Limits of this version:
 
-- By default water moves down only: no capillary rise and no redistribution of the plant store between layers, so a layer below field capacity passes nothing down. `redistribution_multiplier` turns both on. It is an experiment: tried at eight OzNet stations at the settings chosen without it, not calibrated.
+- By default water moves down only: no capillary rise and no redistribution of the plant store between layers, so a layer below field capacity passes nothing down. `redistribution_multiplier` turns both on. Calibrated at the OzNet stations with a multiplier of 1, it is chosen at 24 of 37 and makes the deepest layer too dry (see the Calibration page).
 - With redistribution the free store's gravity drainage (step 2) and the Darcy exchange (step 4) both act on a layer that stays above field capacity, so gravity is counted twice there for that day.
 - The bottom layer still loses water only from its free store, so water that redistribution carries down stays in the root zone below field capacity.
 - `run_model`, the run stores, the service and the visualiser do not carry layers. A layered run is read through `run_layered_model_at_cells`, which keeps `(T, L, K)` at chosen cells, and `compute_layer_water_content` or `compute_interval_water_content` for the content over a layer or a probe's depth interval.

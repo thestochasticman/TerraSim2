@@ -181,6 +181,48 @@ How to read it:
 - **The settings are not stable across stations.** Root scale 0.1 m is chosen at 27 of 37 stations. Percolation is chosen at every value tried, 1 at 14 stations and 0 at 9, and lateral multiplier 10 at 26. Only 8 stations chose the same configuration in every period.
 - **K5 was not scored.** Its rain and reference evapotranspiration are missing on the first day of its record (13 November 2001), and every run from that day is undefined.
 
+## Redistribution between layers
+
+Results on 18 December 2026. The same 38 stations with `redistribution_multiplier` in the grid, so each station can choose its other settings again with redistribution on:
+
+```bash
+python -m calibration.f.calibrate_sites --table data/oznet_sites.csv --out <folder> --sites-root <troi out_dir> \
+    --step layered --fit-offsets --workers 16 \
+    --set percolation_fraction=0,0.01,0.2,1 --set root_scale=0.1,0.3,100 --set lateral_multiplier=1,10 \
+    --set redistribution_multiplier=0,1
+```
+
+That is 48 configurations per station, 1 h 55 min on 16 cores (61 service units). Each half of the grid (redistribution off, on) was then chosen from and cross-validated on its own, so the two columns differ only in redistribution. Medians over the stations of each catchment:
+
+| Catchment | Stations | Held out, offsets, off: KGE, unbiased RMSE | The same, on | No offsets, off: KGE, unbiased RMSE | The same, on | Held-out KGE better with it on | Chosen from the whole grid |
+|---|---|---|---|---|---|---|---|
+| Adelong (A) | 5 | 0.868, 0.044 | 0.902, 0.041 | 0.652, 0.067 | 0.661, 0.061 | 5 | 5 |
+| Kyeamba (K) | 12 | 0.765, 0.057 | 0.828, 0.052 | 0.568, 0.064 | 0.661, 0.057 | 11 | 12 |
+| Murrumbidgee (M) | 7 | 0.813, 0.039 | 0.852, 0.033 | 0.118, 0.074 | 0.507, 0.053 | 5 | 6 |
+| Yanco (Y) | 13 | 0.720, 0.078 | 0.712, 0.073 | 0.393, 0.093 | 0.118, 0.101 | 5 | 1 |
+| All | 37 | 0.765, 0.062 | 0.814, 0.057 | 0.433, 0.074 | 0.472, 0.063 | 26 | 24 |
+
+By depth, for each half's chosen configuration without offsets (medians over the stations with that probe; bias, unbiased RMSE, r):
+
+| Probe | Stations | Off | On | Stations with r higher on |
+|---|---|---|---|---|
+| 0–0.05 m | 20 | +0.070, 0.061, 0.73 | +0.067, 0.052, 0.81 | 20 |
+| 0–0.07 m | 15 | +0.061, 0.038, 0.79 | +0.049, 0.030, 0.89 | 15 |
+| 0–0.08 m | 17 | +0.069, 0.040, 0.75 | +0.053, 0.034, 0.84 | 17 |
+| 0–0.30 m | 37 | +0.007, 0.046, 0.73 | +0.011, 0.045, 0.75 | 18 |
+| 0.30–0.60 m | 37 | −0.041, 0.054, 0.57 | −0.043, 0.045, 0.66 | 24 |
+| 0.60–0.90 m | 37 | −0.004, 0.049, 0.50 | −0.031, 0.047, 0.45 | 17 |
+
+How to read it:
+
+- **Redistribution helps outside Yanco.** Held-out KGE rises at 21 of the 24 Adelong, Kyeamba and Murrumbidgee stations, and 23 of them choose it. The largest gains are M7 (0.45 to 0.73), K2 (0.66 to 0.87) and M5 (0.67 to 0.85).
+- **At Yanco it does not.** Held-out KGE rises at 5 of 13 stations and one station chooses it. The largest losses are Y2 (0.69 to 0.57) and Y13 (0.63 to 0.54). Yanco is also where implausible probe readings cluster, and this run did not screen them.
+- **The surface probes follow the record more closely at every station.** Their r rises by 0.08 to 0.10 at the median. The wet bias there barely moves, so it is not a matter of dynamics.
+- **0.30–0.60 m improves in timing and error**, and stays about 0.04 too dry.
+- **0.60–0.90 m gets worse.** It becomes 0.03 too dry and its r falls. Capillary rise takes more from the deepest layer than the record supports, and nothing rises into it from below the root zone.
+- **Treat it as an optional setting.** The default stays 0. The multiplier was tried at 1 only.
+- **K5 was not scored**, as above.
+
 ## Limitations
 
 - **The start state uses the first survey.** Every configuration starts from the first date's mean content, so the first period's observations are not independent of its runs. There is no spin-up.
