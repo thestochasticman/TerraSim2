@@ -1,4 +1,4 @@
-import sys
+import argparse
 from pathlib import Path
 from unittest import SkipTest
 
@@ -6,10 +6,10 @@ from troi import Config, config as troi_config
 
 from troi_ingest.f.ingest_to_disk import ingest_to_disk
 from troi_ingest.f.make_site_troi import make_site_troi
-from troi_ingest.f.read_dense_sites import read_dense_sites
+from troi_ingest.f.read_dense_sites import DENSE_SITES_CSV, read_dense_sites
 
 
-def ingest_sites(stubs: list[str] | None = None, config: Config = troi_config) -> dict[str, Path]:
+def ingest_sites(stubs: list[str] | None = None, config: Config = troi_config, table: Path = DENSE_SITES_CSV) -> dict[str, Path]:
     """Prepare model inputs on disk for validation sites.
 
     Each site becomes a Troi under ``config`` and goes through
@@ -19,13 +19,16 @@ def ingest_sites(stubs: list[str] | None = None, config: Config = troi_config) -
     Usage from the shell:
         python -m troi_ingest.f.ingest_sites              # every site in dense_sites.csv
         python -m troi_ingest.f.ingest_sites esdale llara # just these
+        python -m troi_ingest.f.ingest_sites --table data/oznet_sites.csv [stubs]  # another table's sites
 
     Parameters
     ----------
     stubs : list of str, optional
-        Site stubs from ``data/dense_sites.csv``. All sites when omitted.
+        Site stubs from the table. All its sites when omitted.
     config : Config
         Where outputs and store caches live.
+    table : Path
+        The site table, ``data/dense_sites.csv`` by default.
 
     Returns
     -------
@@ -33,11 +36,11 @@ def ingest_sites(stubs: list[str] | None = None, config: Config = troi_config) -
         Stub to the folder holding that site's model inputs.
     """
     if stubs is None:
-        stubs = [s["stub"] for s in read_dense_sites()]
+        stubs = [s["stub"] for s in read_dense_sites(table)]
     folders = {}
     for stub in stubs:
         print(f"ingesting {stub} ...", flush=True)
-        folders[stub] = ingest_to_disk(make_site_troi(stub, config=config))
+        folders[stub] = ingest_to_disk(make_site_troi(stub, config=config, table=table))
         print(f"  -> {folders[stub]}", flush=True)
     return folders
 
@@ -67,4 +70,8 @@ def t():
 
 
 if __name__ == "__main__":
-    ingest_sites(sys.argv[1:] or None)
+    parser = argparse.ArgumentParser(description="Prepare model inputs for the sites of a site table.")
+    parser.add_argument("stubs", nargs="*", help="every site of the table by default")
+    parser.add_argument("--table", type=Path, default=DENSE_SITES_CSV)
+    args = parser.parse_args()
+    ingest_sites(args.stubs or None, table=args.table)
